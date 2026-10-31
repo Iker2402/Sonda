@@ -1,14 +1,11 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:media_kit/media_kit.dart' as mk;
-import 'package:media_kit_video/media_kit_video.dart' as mkv;
-import 'package:video_player/video_player.dart';
 
 import '../app_state.dart';
 import '../models/song.dart';
+import '../services/video_backend.dart';
 import 'theme.dart';
 
 /// Opens the full-screen video player for a song that is a video file.
@@ -34,7 +31,7 @@ class VideoScreen extends StatefulWidget {
 }
 
 class _VideoScreenState extends State<VideoScreen> {
-  late final _VideoBackend _backend;
+  late final VideoBackend _backend;
   bool _ready = false;
   bool _wasPlaying = false;
   bool _showControls = true;
@@ -44,9 +41,7 @@ class _VideoScreenState extends State<VideoScreen> {
   @override
   void initState() {
     super.initState();
-    _backend = Platform.isAndroid || Platform.isIOS
-        ? _ExoBackend()
-        : _MpvBackend();
+    _backend = VideoBackend.create();
     _start();
   }
 
@@ -159,7 +154,7 @@ class _VideoScreenState extends State<VideoScreen> {
               else if (!_ready)
                 const Center(child: CircularProgressIndicator())
               else
-                Center(child: _backend.buildView()),
+                _backend.buildView(),
               AnimatedOpacity(
                 opacity: _showControls || !_ready ? 1 : 0,
                 duration: const Duration(milliseconds: 250),
@@ -179,7 +174,7 @@ class _VideoScreenState extends State<VideoScreen> {
 class _Overlay extends StatelessWidget {
   const _Overlay({required this.song, required this.backend});
   final Song song;
-  final _VideoBackend backend;
+  final VideoBackend backend;
 
   @override
   Widget build(BuildContext context) {
@@ -327,165 +322,5 @@ class _Overlay extends StatelessWidget {
         ),
       ],
     );
-  }
-}
-
-// ----------------------------------------------------------------- backends
-
-/// Minimal abstraction so Android can use the light ExoPlayer-based
-/// `video_player` while Windows/Linux use media_kit (libmpv), which the app
-/// already ships for audio.
-abstract class _VideoBackend {
-  VoidCallback? onCompleted;
-  bool playingAtDispose = false;
-
-  Future<void> open(
-    String path, {
-    required Duration startAt,
-    required double volume,
-  });
-  Widget buildView();
-  Duration get position;
-  Duration get duration;
-  bool get completed;
-  Stream<Duration> get positionStream;
-  Stream<bool> get playingStream;
-  Future<void> seek(Duration d);
-  Future<void> togglePlay();
-  void dispose();
-
-  Future<void> seekBy(Duration delta) {
-    final target = position + delta;
-    return seek(
-      target < Duration.zero
-          ? Duration.zero
-          : (target > duration && duration > Duration.zero ? duration : target),
-    );
-  }
-}
-
-class _ExoBackend extends _VideoBackend {
-  VideoPlayerController? _c;
-  final _pos = StreamController<Duration>.broadcast();
-  final _playing = StreamController<bool>.broadcast();
-  bool _done = false;
-
-  @override
-  Future<void> open(
-    String path, {
-    required Duration startAt,
-    required double volume,
-  }) async {
-    final c = VideoPlayerController.file(File(path));
-    _c = c;
-    await c.initialize();
-    await c.setVolume(volume.clamp(0.0, 1.0));
-    if (startAt > Duration.zero) await c.seekTo(startAt);
-    c.addListener(_onTick);
-    await c.play();
-  }
-
-  void _onTick() {
-    final c = _c;
-    if (c == null) return;
-    _pos.add(c.value.position);
-    _playing.add(c.value.isPlaying);
-    if (c.value.isCompleted && !_done) {
-      _done = true;
-      onCompleted?.call();
-    }
-  }
-
-  @override
-  Widget buildView() {
-    final c = _c!;
-    return AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c));
-  }
-
-  @override
-  Duration get position => _c?.value.position ?? Duration.zero;
-  @override
-  Duration get duration => _c?.value.duration ?? Duration.zero;
-  @override
-  bool get completed => _done;
-  @override
-  Stream<Duration> get positionStream => _pos.stream;
-  @override
-  Stream<bool> get playingStream => _playing.stream;
-  @override
-  Future<void> seek(Duration d) => _c?.seekTo(d) ?? Future.value();
-  @override
-  Future<void> togglePlay() async {
-    final c = _c;
-    if (c == null) return;
-    if (c.value.isPlaying) {
-      await c.pause();
-    } else {
-      await c.play();
-    }
-  }
-
-  @override
-  void dispose() {
-    playingAtDispose = _c?.value.isPlaying ?? false;
-    _c?.removeListener(_onTick);
-    _c?.dispose();
-    _pos.close();
-    _playing.close();
-  }
-}
-
-class _MpvBackend extends _VideoBackend {
-  late final mk.Player _p = mk.Player();
-  // Linux is only used for development, often without a GPU.
-  late final mkv.VideoController _vc = mkv.VideoController(
-    _p,
-    configuration: mkv.VideoControllerConfiguration(
-      enableHardwareAcceleration: !Platform.isLinux,
-    ),
-  );
-  bool _done = false;
-  StreamSubscription<bool>? _sub;
-
-  @override
-  Future<void> open(
-    String path, {
-    required Duration startAt,
-    required double volume,
-  }) async {
-    await _p.setVolume((volume * 100).clamp(0, 100));
-    _sub = _p.stream.completed.listen((c) {
-      if (c && !_done) {
-        _done = true;
-        onCompleted?.call();
-      }
-    });
-    await _p.open(mk.Media(path, start: startAt), play: true);
-  }
-
-  @override
-  Widget buildView() =>
-      mkv.Video(controller: _vc, controls: mkv.NoVideoControls);
-
-  @override
-  Duration get position => _p.state.position;
-  @override
-  Duration get duration => _p.state.duration;
-  @override
-  bool get completed => _done;
-  @override
-  Stream<Duration> get positionStream => _p.stream.position;
-  @override
-  Stream<bool> get playingStream => _p.stream.playing;
-  @override
-  Future<void> seek(Duration d) => _p.seek(d);
-  @override
-  Future<void> togglePlay() => _p.playOrPause();
-
-  @override
-  void dispose() {
-    playingAtDispose = _p.state.playing;
-    _sub?.cancel();
-    _p.dispose();
   }
 }

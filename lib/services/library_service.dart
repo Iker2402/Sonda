@@ -10,6 +10,8 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/song.dart';
 import 'media_processing.dart';
+import 'pcm_decoder.dart';
+import 'spectrum.dart';
 import 'settings_service.dart';
 
 class ImportProgress {
@@ -41,6 +43,8 @@ class LibraryService extends ChangeNotifier {
   late Directory musicDir;
   late Directory coversDir;
   late Directory lyricsDir;
+  late Directory spectrumDir;
+  late Directory tempDir;
   File get _indexFile => File(p.join(root.path, 'library.json'));
 
   final Map<String, Song> _songs = {};
@@ -63,6 +67,8 @@ class LibraryService extends ChangeNotifier {
       s.coverFile == null ? null : p.join(coversDir.path, s.coverFile);
   String? lyricsPath(Song s) =>
       s.lyricsFile == null ? null : p.join(lyricsDir.path, s.lyricsFile);
+  String? spectrumPath(Song s) =>
+      s.spectrumFile == null ? null : p.join(spectrumDir.path, s.spectrumFile);
   String? playlistCoverPath(Playlist pl) =>
       pl.coverFile == null ? null : p.join(coversDir.path, pl.coverFile);
 
@@ -72,7 +78,9 @@ class LibraryService extends ChangeNotifier {
     musicDir = Directory(p.join(root.path, 'musica'));
     coversDir = Directory(p.join(root.path, 'portadas'));
     lyricsDir = Directory(p.join(root.path, 'letras'));
-    for (final d in [musicDir, coversDir, lyricsDir]) {
+    spectrumDir = Directory(p.join(root.path, 'espectros'));
+    tempDir = Directory(p.join(root.path, 'tmp'));
+    for (final d in [musicDir, coversDir, lyricsDir, spectrumDir, tempDir]) {
       await d.create(recursive: true);
     }
     final f = _indexFile;
@@ -251,8 +259,70 @@ class LibraryService extends ChangeNotifier {
     importProgress.value = null;
     _scheduleSave();
     notifyListeners();
+    scheduleAnalysis();
     return result;
   }
+
+  // ---------------------------------------------------------------- spectrum
+
+  bool _analysing = false;
+
+  /// Song ids currently being analysed (UI can show a small badge).
+  final ValueNotifier<String?> analysing = ValueNotifier(null);
+
+  /// Analyses, one at a time in the background, every song that still has
+  /// no spectrum file. Cheap to call repeatedly.
+  void scheduleAnalysis() {
+    if (_analysing) return;
+    _analysing = true;
+    Future<void>(() async {
+      try {
+        while (true) {
+          final next = _songs.values
+              .where(
+                (s) =>
+                    s.spectrumFile == null && !_analysisFailed.contains(s.id),
+              )
+              .firstOrNull;
+          if (next == null) break;
+          analysing.value = next.id;
+          try {
+            await analyzeSong(next);
+          } catch (e) {
+            debugPrint('Spectrum analysis failed for ${next.title}: $e');
+            _analysisFailed.add(next.id);
+          }
+        }
+      } finally {
+        analysing.value = null;
+        _analysing = false;
+      }
+    });
+  }
+
+  final Set<String> _analysisFailed = {};
+
+  /// Decodes the song to PCM and stores its spectrum next to the library.
+  Future<void> analyzeSong(Song s) async {
+    final pcm = p.join(tempDir.path, '${s.id}.pcm');
+    final out = '${s.id}.spec';
+    try {
+      final res = await PcmDecoder.decode(musicPath(s), pcm);
+      await analyzePcmFile(
+        pcmPath: res.path,
+        sampleRate: res.sampleRate,
+        outPath: p.join(spectrumDir.path, out),
+      );
+      s.spectrumFile = out;
+      _scheduleSave();
+      onSpectrumReady?.call(s);
+    } finally {
+      _deleteQuietly(pcm);
+    }
+  }
+
+  /// Called when a song's spectrum becomes available (player refreshes).
+  void Function(Song song)? onSpectrumReady;
 
   Future<Song> _importOne(ImportSource src, String key) async {
     final id = _newId();
@@ -494,7 +564,12 @@ class LibraryService extends ChangeNotifier {
     onSongRemoved?.call(s.id);
     _scheduleSave();
     notifyListeners();
-    for (final path in [musicPath(s), coverPath(s), lyricsPath(s)]) {
+    for (final path in [
+      musicPath(s),
+      coverPath(s),
+      lyricsPath(s),
+      spectrumPath(s),
+    ]) {
       if (path != null) _deleteQuietly(path);
     }
   }

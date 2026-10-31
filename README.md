@@ -16,8 +16,9 @@ Reproductor de música propio, **100 % offline**, ligero y muy personalizable. U
 - **Letras** sincronizadas (.lrc) que se resaltan al ritmo de la canción (tócalas para saltar a esa parte), o letra en texto. Incluye un modo para **sincronizar tú mismo** una letra tocando al empezar cada línea.
 - Favoritas, listas con portada propia, cola editable, aleatorio, repetir, búsqueda sin tildes, ordenar por más escuchadas, temporizador de apagado con fundido, velocidad de reproducción y "saltar silencios" (Android).
 - **Volumen general** y **volumen por canción** (se guardan), para nivelar las que suenan demasiado fuerte.
-- **Vídeo**: los mp4 se escuchan como audio por defecto (menos batería) y con el botón de vídeo se ven a pantalla completa, continuando por donde iba la canción.
-- **Logo animado al abrir** (3 s, desactivable): las notas forman la S de Sonda mientras suena un trocito de una canción tuya.
+- **Vídeo**: los mp4 se escuchan como audio por defecto (menos batería) y con el botón de vídeo se ven a pantalla completa, continuando por donde iba la canción. Si lo que suena es un mp4, en Inicio aparece su vídeo a la derecha de "Seguir escuchando", con los bordes difuminados.
+- **Espectro real**: al importar, cada canción se analiza una vez (FFT en segundo plano) y se guarda su espectro en `Biblioteca/espectros`. Mientras suena, unas barras sutiles de fondo (Inicio y reproductor) siguen las frecuencias reales de la canción sin gastar batería.
+- **Logo animado al abrir** (3 s, desactivable): una S hueca que se llena con las barras del espectro de una canción tuya, y la música sigue sonando después del logo.
 - En PC: barra de avance arrastrable como en YouTube, atajos de teclado (espacio, ← → 5 s, ↑ ↓ volumen, N/P siguiente/anterior, M silencio).
 - Recuerda la cola y el punto donde lo dejaste.
 

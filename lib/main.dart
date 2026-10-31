@@ -36,6 +36,8 @@ Future<void> main(List<String> args) async {
     ),
   );
   await player.restoreSession();
+  // Analyse songs imported before this version (one at a time, in background).
+  Future<void>.delayed(const Duration(seconds: 8), library.scheduleAnalysis);
 
   runApp(MusicApp(showSplash: settings.splashEnabled));
 

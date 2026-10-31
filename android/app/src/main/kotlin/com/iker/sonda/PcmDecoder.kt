@@ -1,0 +1,135 @@
+package com.iker.sonda
+
+import android.media.AudioFormat
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/**
+ * Decodes the audio track of any file Android can play into mono 16-bit
+ * little-endian PCM, as fast as the hardware allows (no real-time playback).
+ * Returns the sample rate of the written data.
+ */
+object PcmDecoder {
+    fun decode(input: String, output: String): Int {
+        val extractor = MediaExtractor()
+        extractor.setDataSource(input)
+        var trackIndex = -1
+        var format: MediaFormat? = null
+        for (i in 0 until extractor.trackCount) {
+            val f = extractor.getTrackFormat(i)
+            val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
+            if (mime.startsWith("audio/")) {
+                trackIndex = i
+                format = f
+                break
+            }
+        }
+        if (trackIndex < 0 || format == null) {
+            extractor.release()
+            throw IllegalArgumentException("no audio track")
+        }
+        extractor.selectTrack(trackIndex)
+        val mime = format.getString(MediaFormat.KEY_MIME)!!
+        val codec = MediaCodec.createDecoderByType(mime)
+        codec.configure(format, null, null, 0)
+        codec.start()
+
+        var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+        var pcmFloat = false
+        // Halve rates >= 32 kHz: plenty for a visualiser and half the file.
+        var decimate = sampleRate >= 32000
+        val out = BufferedOutputStream(FileOutputStream(File(output)), 1 shl 16)
+        val info = MediaCodec.BufferInfo()
+        var inputDone = false
+        var outputDone = false
+        var carry = 0
+        var haveCarry = false
+        val tmp = ByteArray(1 shl 16)
+        var tmpLen = 0
+
+        fun emit(sample: Int) {
+            var s = sample
+            if (decimate) {
+                if (!haveCarry) {
+                    carry = s; haveCarry = true; return
+                }
+                s = (carry + s) / 2
+                haveCarry = false
+            }
+            if (tmpLen + 2 > tmp.size) {
+                out.write(tmp, 0, tmpLen); tmpLen = 0
+            }
+            tmp[tmpLen++] = (s and 0xff).toByte()
+            tmp[tmpLen++] = ((s shr 8) and 0xff).toByte()
+        }
+
+        try {
+            while (!outputDone) {
+                if (!inputDone) {
+                    val inIndex = codec.dequeueInputBuffer(10_000)
+                    if (inIndex >= 0) {
+                        val buf = codec.getInputBuffer(inIndex)!!
+                        val n = extractor.readSampleData(buf, 0)
+                        if (n < 0) {
+                            codec.queueInputBuffer(inIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            codec.queueInputBuffer(inIndex, 0, n, extractor.sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+                val outIndex = codec.dequeueOutputBuffer(info, 10_000)
+                when {
+                    outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        val f = codec.outputFormat
+                        sampleRate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                        channels = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                        decimate = sampleRate >= 32000
+                        pcmFloat = f.containsKey(MediaFormat.KEY_PCM_ENCODING) &&
+                            f.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
+                    }
+                    outIndex >= 0 -> {
+                        val buf = codec.getOutputBuffer(outIndex)!!
+                        buf.position(info.offset)
+                        buf.limit(info.offset + info.size)
+                        val bb: ByteBuffer = buf.slice().order(ByteOrder.LITTLE_ENDIAN)
+                        if (pcmFloat) {
+                            val fb = bb.asFloatBuffer()
+                            val frames = fb.remaining() / channels
+                            for (i in 0 until frames) {
+                                var acc = 0f
+                                for (c in 0 until channels) acc += fb.get(i * channels + c)
+                                emit(((acc / channels) * 32767f).toInt().coerceIn(-32768, 32767))
+                            }
+                        } else {
+                            val sb = bb.asShortBuffer()
+                            val frames = sb.remaining() / channels
+                            for (i in 0 until frames) {
+                                var acc = 0
+                                for (c in 0 until channels) acc += sb.get(i * channels + c)
+                                emit(acc / channels)
+                            }
+                        }
+                        codec.releaseOutputBuffer(outIndex, false)
+                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
+                    }
+                }
+            }
+            out.write(tmp, 0, tmpLen)
+        } finally {
+            out.close()
+            codec.stop()
+            codec.release()
+            extractor.release()
+        }
+        return if (decimate) sampleRate / 2 else sampleRate
+    }
+}

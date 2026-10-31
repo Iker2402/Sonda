@@ -86,6 +86,9 @@ class Song {
   int? year;
   String? genre;
 
+  /// File name inside the spectrum folder (pre-computed analysis).
+  String? spectrumFile;
+
   bool get isVideo =>
       videoExtensions.contains(p.extension(fileName).toLowerCase());
 
@@ -158,6 +161,7 @@ class Song {
     'gain': gain,
     'year': year,
     'genre': genre,
+    'spectrumFile': spectrumFile,
   };
 
   factory Song.fromJson(Map<String, dynamic> j) => Song(
@@ -180,7 +184,7 @@ class Song {
     gain: ((j['gain'] as num?)?.toDouble() ?? 1.0).clamp(0.0, 1.0),
     year: j['year'] as int?,
     genre: j['genre'] as String?,
-  );
+  )..spectrumFile = j['spectrumFile'] as String?;
 }
 
 class Playlist {

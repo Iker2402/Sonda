@@ -12,6 +12,7 @@ import 'song_editor.dart';
 import 'video_screen.dart';
 import 'theme.dart';
 import 'widgets/cover_art.dart';
+import 'widgets/spectrum_bars.dart';
 
 class NowPlayingScreen extends StatefulWidget {
   const NowPlayingScreen({super.key});
@@ -63,6 +64,21 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         child: Stack(
           children: [
             Positioned.fill(child: _Backdrop(scheme: scheme)),
+            // Real spectrum of the song, subtle, behind everything.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: size.height * 0.42,
+              child: IgnorePointer(
+                child: SpectrumBars(
+                  color: scheme.primary,
+                  alpha: 0.16,
+                  mirror: true,
+                  gap: 0.45,
+                ),
+              ),
+            ),
             SafeArea(
               child: Column(
                 children: [

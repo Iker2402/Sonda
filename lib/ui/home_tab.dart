@@ -5,6 +5,8 @@ import '../models/song.dart';
 import 'home_screen.dart';
 import 'playlists_screen.dart';
 import 'widgets/cover_art.dart';
+import 'widgets/now_playing_video.dart';
+import 'widgets/spectrum_bars.dart';
 import 'widgets/song_tile.dart';
 
 class HomeTab extends StatelessWidget {
@@ -29,7 +31,7 @@ class HomeTab extends StatelessWidget {
         final recent = library.recentlyPlayed;
         final favs = library.favorites;
         final newest = library.sorted(library.allSongs, null).take(12).toList();
-        return CustomScrollView(
+        final scroll = CustomScrollView(
           slivers: [
             SliverToBoxAdapter(
               child: Padding(
@@ -90,11 +92,11 @@ class HomeTab extends StatelessWidget {
             ),
             if (recent.isNotEmpty) ...[
               _header(context, 'Seguir escuchando'),
-              _Carousel(songs: recent),
+              _ContinueRow(songs: recent),
             ],
             if (favs.isNotEmpty) ...[
               _header(context, 'Tus favoritas'),
-              _Carousel(songs: favs),
+              SliverToBoxAdapter(child: _Carousel(songs: favs)),
             ],
             if (library.playlists.isNotEmpty) ...[
               _header(context, 'Tus listas'),
@@ -132,6 +134,26 @@ class HomeTab extends StatelessWidget {
             const SliverToBoxAdapter(child: SizedBox(height: 16)),
           ],
         );
+        return Stack(
+          children: [
+            // Subtle real-spectrum bars behind the page while music plays.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: MediaQuery.sizeOf(context).height * 0.3,
+              child: IgnorePointer(
+                child: SpectrumBars(
+                  color: theme.colorScheme.primary,
+                  alpha: 0.10,
+                  mirror: true,
+                  gap: 0.5,
+                ),
+              ),
+            ),
+            scroll,
+          ],
+        );
       },
     );
   }
@@ -143,9 +165,14 @@ class HomeTab extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: Text(
-                  text,
-                  style: Theme.of(context).textTheme.titleLarge,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    text,
+                    maxLines: 1,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
                 ),
               ),
               ?action,
@@ -203,56 +230,103 @@ class _BigAction extends StatelessWidget {
   }
 }
 
-class _Carousel extends StatelessWidget {
-  const _Carousel({required this.songs});
+/// "Seguir escuchando": the carousel, and when the current song is a video,
+/// its live picture pinned to the right edge with soft edges.
+class _ContinueRow extends StatelessWidget {
+  const _ContinueRow({required this.songs});
   final List<Song> songs;
 
   @override
   Widget build(BuildContext context) {
     return SliverToBoxAdapter(
-      child: SizedBox(
-        height: 196,
-        child: ListView.separated(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          scrollDirection: Axis.horizontal,
-          itemCount: songs.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 14),
-          itemBuilder: (context, i) {
-            final s = songs[i];
-            return SizedBox(
-              width: 140,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(16),
-                onTap: () => player.playSongs(songs, start: i),
-                onLongPress: () => showSongActions(context, s),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    CoverArt(song: s, size: 140, radius: 16),
-                    const SizedBox(height: 8),
-                    Text(
-                      s.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    Text(
-                      s.artist,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+      child: ValueListenableBuilder<Song?>(
+        valueListenable: player.currentSong,
+        builder: (context, current, _) {
+          final video = current != null && current.isVideo ? current : null;
+          final width = MediaQuery.sizeOf(context).width;
+          // Phones: keep it narrow so it does not sit on top of the covers.
+          final videoWidth = video == null
+              ? 0.0
+              : (width * (width < 600 ? 0.33 : 0.32)).clamp(120.0, 360.0);
+          return SizedBox(
+            height: 196,
+            child: Stack(
+              children: [
+                _Carousel(
+                  songs: songs,
+                  // Leave room so the last cover is not hidden under the video.
+                  endPadding: videoWidth > 0 ? videoWidth * 0.9 : 16,
                 ),
-              ),
-            );
-          },
-        ),
+                if (video != null)
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: videoWidth,
+                    child: NowPlayingVideo(
+                      key: ValueKey(video.id),
+                      song: video,
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
       ),
     );
+  }
+}
+
+class _Carousel extends StatelessWidget {
+  const _Carousel({required this.songs, this.endPadding = 16});
+  final List<Song> songs;
+  final double endPadding;
+
+  @override
+  Widget build(BuildContext context) {
+    final list = SizedBox(
+      height: 196,
+      child: ListView.separated(
+        padding: EdgeInsets.fromLTRB(16, 0, endPadding, 0),
+        scrollDirection: Axis.horizontal,
+        itemCount: songs.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 14),
+        itemBuilder: (context, i) {
+          final s = songs[i];
+          return SizedBox(
+            width: 140,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => player.playSongs(songs, start: i),
+              onLongPress: () => showSongActions(context, s),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CoverArt(song: s, size: 140, radius: 16),
+                  const SizedBox(height: 8),
+                  Text(
+                    s.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  Text(
+                    s.artist,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    return list;
   }
 }
 

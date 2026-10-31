@@ -10,6 +10,7 @@ import 'package:just_audio/just_audio.dart';
 import '../models/song.dart';
 import 'library_service.dart';
 import 'settings_service.dart';
+import 'spectrum.dart';
 
 /// Playback engine.
 ///
@@ -23,6 +24,9 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
       _listen(i);
     }
     library.onSongRemoved = _onSongRemoved;
+    library.onSpectrumReady = (s) {
+      if (currentSong.value?.id == s.id) _loadSpectrum(s);
+    };
     settings.addListener(_applySettings);
     _applySettings();
     _initSession();
@@ -55,6 +59,60 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
   final ValueNotifier<List<Song>> queueSongs = ValueNotifier(const []);
   final ValueNotifier<String?> lastError = ValueNotifier(null);
   final ValueNotifier<int> sleepTick = ValueNotifier(0);
+
+  /// Pre-computed spectrum of the current song (null until analysed).
+  final ValueNotifier<SpectrumData?> spectrum = ValueNotifier(null);
+  final Map<String, SpectrumData> _spectrumCache = {};
+
+  Future<void> _loadSpectrum(Song s) async {
+    final cached = _spectrumCache[s.id];
+    if (cached != null) {
+      spectrum.value = cached;
+      return;
+    }
+    final path = library.spectrumPath(s);
+    if (path == null) {
+      spectrum.value = null;
+      return;
+    }
+    final data = await SpectrumData.load(path);
+    if (currentSong.value?.id != s.id) return;
+    if (data != null) {
+      if (_spectrumCache.length > 12) {
+        _spectrumCache.remove(_spectrumCache.keys.first);
+      }
+      _spectrumCache[s.id] = data;
+    }
+    spectrum.value = data;
+  }
+
+  /// Band levels (0..1) of the current song at its current position.
+  /// Leaves [out] at zero when nothing is playing or not analysed yet.
+  void currentBands(Float32List out) {
+    final d = spectrum.value;
+    if (d == null || !_player.playing) {
+      out.fillRange(0, out.length, 0);
+      return;
+    }
+    d.bandsAt(_player.position, out);
+  }
+
+  /// Starts [song] at [at] with a short fade-in and queues the rest of
+  /// [others] after it, so the music simply carries on after the splash.
+  Future<void> startFromSplash(
+    Song song,
+    Duration at,
+    List<Song> others,
+  ) async {
+    final rest = List.of(others)..removeWhere((s) => s.id == song.id);
+    rest.shuffle();
+    _original = [song, ...rest];
+    _songs = List.of(_original);
+    _index = 0;
+    _setShuffleFlag(false);
+    _publishQueue();
+    await _playIndex(0, startAt: at, fadeInMs: 500);
+  }
 
   int get currentIndex => _index;
 
@@ -410,6 +468,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     Duration? startAt,
     bool autoplay = true,
     bool countPlay = true,
+    int fadeInMs = 0,
   }) async {
     if (i < 0 || i >= _songs.length) return;
     _completeFadeNow();
@@ -420,11 +479,24 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     final other = _players[1 - _active];
     if (other.processingState != ProcessingState.idle) unawaited(other.stop());
     try {
-      await _player.setVolume(_gainFor(song));
+      await _player.setVolume(fadeInMs > 0 ? 0 : _gainFor(song));
       await _player.setAudioSource(_sourceFor(song), initialPosition: startAt);
       if (token != _loadToken) return;
       lastError.value = null;
       if (autoplay) unawaited(_player.play());
+      if (fadeInMs > 0) {
+        final p = _player;
+        final sw = Stopwatch()..start();
+        Timer.periodic(const Duration(milliseconds: 40), (t) {
+          final x = (sw.elapsedMilliseconds / fadeInMs).clamp(0.0, 1.0);
+          if (token != _loadToken || _fading) {
+            t.cancel();
+            return;
+          }
+          p.setVolume(_gainFor(song) * x);
+          if (x >= 1) t.cancel();
+        });
+      }
     } on PlayerInterruptedException {
       // A newer request replaced this one.
     } catch (e) {
@@ -522,6 +594,8 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
 
   void _onTrackChanged(Song song, {bool countPlay = true}) {
     currentSong.value = song;
+    spectrum.value = _spectrumCache[song.id];
+    _loadSpectrum(song);
     if (countPlay) library.markPlayed(song);
     final cover = library.coverPath(song);
     mediaItem.add(
