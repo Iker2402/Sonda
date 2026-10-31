@@ -1,5 +1,5 @@
-; Inno Setup script: builds AppMusica-Setup.exe from the Flutter release build.
-#define AppName "App Música"
+; Inno Setup script: builds Sonda-Setup.exe from the Flutter release build.
+#define AppName "Sonda"
 #define AppVersion "1.0.0"
 #define BuildDir "..\build\windows\x64\runner\Release"
 
@@ -8,13 +8,13 @@ AppId={{36389A0F-D02A-43EA-B9C4-CAA2D98A96A2}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=Iker
-DefaultDirName={localappdata}\Programs\AppMusica
+DefaultDirName={localappdata}\Programs\Sonda
 DefaultGroupName={#AppName}
 PrivilegesRequired=lowest
 OutputDir=..
-OutputBaseFilename=AppMusica-Setup
+OutputBaseFilename=Sonda-Setup
 SetupIconFile=..\windows\runner\resources\app_icon.ico
-UninstallDisplayIcon={app}\app_musica.exe
+UninstallDisplayIcon={app}\sonda.exe
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -30,8 +30,8 @@ Name: "desktopicon"; Description: "Crear un acceso directo en el escritorio"; Gr
 Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\{#AppName}"; Filename: "{app}\app_musica.exe"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\app_musica.exe"; Tasks: desktopicon
+Name: "{group}\{#AppName}"; Filename: "{app}\sonda.exe"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\sonda.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\app_musica.exe"; Description: "Abrir {#AppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\sonda.exe"; Description: "Abrir {#AppName}"; Flags: nowait postinstall skipifsilent

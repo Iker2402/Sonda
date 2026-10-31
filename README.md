@@ -1,4 +1,4 @@
-# App Música
+# Sonda
 
 Reproductor de música propio, **100 % offline**, ligero y muy personalizable. Un solo código en Flutter para **Android (.apk)** y **Windows (.exe)**.
 
@@ -25,8 +25,8 @@ Se reproduce el **audio** del mp4 con su calidad original, así gasta muy poca b
 
 Cada cambio en `main` compila la app en GitHub Actions (pestaña **Actions**, último run, apartado *Artifacts*):
 
-- `AppMusica-android` → `AppMusica.apk`
-- `AppMusica-windows` → `AppMusica-Setup.exe` (instalador) y `AppMusica-portable.zip`
+- `Sonda-android` → `Sonda.apk`
+- `Sonda-windows` → `Sonda-Setup.exe` (instalador) y `Sonda-portable.zip`
 
 Si creas una etiqueta `v1.0.0`, se publica una *Release* con los tres archivos.
 
@@ -35,7 +35,7 @@ Si creas una etiqueta `v1.0.0`, se publica una *Release* con los tres archivos.
 Para que cada versión nueva se instale **encima** de la anterior sin perder la biblioteca, el APK debe firmarse siempre con la misma clave. Añade estos secretos al repositorio (Settings → Secrets and variables → Actions):
 
 - `ANDROID_KEYSTORE_BASE64`: el archivo `.jks` en base64
-- `ANDROID_KEYSTORE_PASSWORD`: su contraseña (alias `appmusica`)
+- `ANDROID_KEYSTORE_PASSWORD`: su contraseña (alias `sonda`)
 
 Sin ellos la compilación usa una clave de depuración temporal.
 

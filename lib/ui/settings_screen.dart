@@ -131,7 +131,7 @@ class SettingsScreen extends StatelessWidget {
             const _Section('Acerca de'),
             const ListTile(
               leading: Icon(Icons.info_outline_rounded),
-              title: Text('App Música'),
+              title: Text('Sonda'),
               subtitle: Text(
                 'Funciona 100% sin internet. Tu música se queda en tu dispositivo.',
               ),

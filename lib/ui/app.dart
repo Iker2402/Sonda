@@ -20,7 +20,7 @@ class MusicApp extends StatelessWidget {
             ? (song.style ?? settings.defaultStyle)
             : SongStyle.vibrante;
         return MaterialApp(
-          title: 'App Música',
+          title: 'Sonda',
           debugShowCheckedModeBanner: false,
           themeMode: settings.themeMode,
           themeAnimationDuration: const Duration(milliseconds: 600),

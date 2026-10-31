@@ -15,7 +15,7 @@ Future<void> main(List<String> args) async {
   if (Platform.isWindows || Platform.isLinux) {
     // just_audio has no native Windows backend; media_kit (libmpv) provides one.
     JustAudioMediaKit.ensureInitialized(windows: true, linux: true);
-    JustAudioMediaKit.title = 'App Música';
+    JustAudioMediaKit.title = 'Sonda';
   }
 
   settings = SettingsService();
@@ -26,7 +26,7 @@ Future<void> main(List<String> args) async {
   player = await AudioService.init(
     builder: () => MusicHandler(library, settings),
     config: const AudioServiceConfig(
-      androidNotificationChannelId: 'com.iker.app_musica.playback',
+      androidNotificationChannelId: 'com.iker.sonda.playback',
       androidNotificationChannelName: 'Reproducción',
       androidNotificationChannelDescription:
           'Controles de la música en reproducción',

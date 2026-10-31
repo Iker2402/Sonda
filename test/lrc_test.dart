@@ -1,5 +1,5 @@
-import 'package:app_musica/models/song.dart';
-import 'package:app_musica/utils/lrc.dart';
+import 'package:sonda/models/song.dart';
+import 'package:sonda/utils/lrc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
