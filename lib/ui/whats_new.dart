@@ -6,6 +6,10 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.5.1': [
+    'Arreglado: en el móvil algunos vídeos sonaban medio segundo y se paraban, o no sonaban. El vídeo de fondo le quitaba el sonido a la canción; ahora va siempre en silencio y no la interrumpe.',
+    'El vídeo de fondo ya no decodifica audio que nadie oye, así gasta un poco menos.',
+  ],
   '1.5.0': [
     'El vídeo que suena se ve de fondo también en Canciones y Listas (en Ajustes no).',
     'El logo de Sonda está arriba a la izquierda: sus barras se mueven con la música y se llena de morado unos segundos al cambiar de canción.',

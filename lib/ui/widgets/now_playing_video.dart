@@ -54,6 +54,7 @@ class _NowPlayingVideoState extends State<NowPlayingVideo> {
         startAt: player.position,
         volume: 0,
         play: player.playing,
+        silent: true,
       );
       if (!mounted || _backend != b) {
         b.dispose();

@@ -16,11 +16,15 @@ abstract class VideoBackend {
   VoidCallback? onCompleted;
   bool playingAtDispose = false;
 
+  /// [silent] is for the muted previews (the background video): no sound
+  /// at all and, above all, it never takes the audio focus from the music
+  /// player. Otherwise Android pauses the song as soon as the preview starts.
   Future<void> open(
     String path, {
     required Duration startAt,
     required double volume,
     bool play = true,
+    bool silent = false,
   });
   Widget buildView({BoxFit fit = BoxFit.contain});
   Duration get position;
@@ -59,11 +63,19 @@ class _ExoBackend extends VideoBackend {
     required Duration startAt,
     required double volume,
     bool play = true,
+    bool silent = false,
   }) async {
-    final c = VideoPlayerController.file(File(path));
+    final c = VideoPlayerController.file(
+      File(path),
+      // Without "mix with others" ExoPlayer asks Android for the audio
+      // focus when it plays, and the music player (which owns the focus)
+      // pauses: the song would stop half a second after starting. The
+      // option is shared by every player, so it is always set explicitly.
+      videoPlayerOptions: VideoPlayerOptions(mixWithOthers: silent),
+    );
     _c = c;
     await c.initialize();
-    await c.setVolume(volume.clamp(0.0, 1.0));
+    await c.setVolume(silent ? 0 : volume.clamp(0.0, 1.0));
     if (startAt > Duration.zero) await c.seekTo(startAt);
     c.addListener(_onTick);
     if (play) await c.play();
@@ -147,10 +159,16 @@ class _MpvBackend extends VideoBackend {
     required Duration startAt,
     required double volume,
     bool play = true,
+    bool silent = false,
   }) async {
     // The controller must exist before open(): it enables video decoding.
     _vc;
-    await _p.setVolume((volume * 100).clamp(0, 100));
+    if (silent) {
+      // The preview needs no audio track: nothing to decode or output.
+      final np = _p.platform;
+      if (np is mk.NativePlayer) await np.setProperty('aid', 'no');
+    }
+    await _p.setVolume(silent ? 0 : (volume * 100).clamp(0, 100));
     _sub = _p.stream.completed.listen((c) {
       if (c && !_done) {
         _done = true;
