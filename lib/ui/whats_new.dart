@@ -6,6 +6,14 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.5.2': [
+    'Arreglado: en el móvil, a veces ninguna canción se podía reproducir hasta cerrar la app del todo. El reproductor de música decodificaba también la imagen de los vídeos aunque no se viera; ahora solo el sonido, y gasta menos batería.',
+    'Si un reproductor se queda bloqueado, Sonda crea uno nuevo y vuelve a intentarlo sola.',
+    'Cuando algo no se puede reproducir, el botón «Detalles» muestra el error exacto, y en Ajustes quedan guardados los últimos para copiarlos.',
+    'Al encender el móvil, Sonda ya no carga canciones ni vídeos en segundo plano hasta que la abres.',
+    'PC: si la última canción era un archivo dañado, la ventana se quedaba en negro al abrir Sonda. Arreglado.',
+    'Móvil: el ecualizador recuerda su ajuste al volver a abrir la app.',
+  ],
   '1.5.1': [
     'Arreglado: en el móvil algunos vídeos sonaban medio segundo y se paraban, o no sonaban. El vídeo de fondo le quitaba el sonido a la canción; ahora va siempre en silencio y no la interrumpe.',
     'El vídeo de fondo ya no decodifica audio que nadie oye, así gasta un poco menos.',

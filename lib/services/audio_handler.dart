@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../models/song.dart';
@@ -43,10 +44,15 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
   final SettingsService settings;
   final EqualizerService equalizer;
 
-  late final List<AudioPlayer> _players = [
-    AudioPlayer(audioPipeline: equalizer.pipelineForNewPlayer()),
-    AudioPlayer(audioPipeline: equalizer.pipelineForNewPlayer()),
+  late final List<AudioPipeline?> _pipelines = [
+    equalizer.pipelineForNewPlayer(),
+    equalizer.pipelineForNewPlayer(),
   ];
+  late final List<AudioPlayer> _players = [
+    AudioPlayer(audioPipeline: _pipelines[0]),
+    AudioPlayer(audioPipeline: _pipelines[1]),
+  ];
+  final List<List<StreamSubscription<dynamic>>> _subs = [[], []];
   int _active = 0;
   AudioPlayer get _player => _players[_active];
 
@@ -126,6 +132,8 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
   }
 
   int get currentIndex => _index;
+
+  static const _loadTimeout = Duration(seconds: 15);
 
   /// Loudness every song is levelled to when "volumen uniforme" is on.
   static const targetLoudnessDb = -16.0;
@@ -214,36 +222,73 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
 
   void _listen(int i) {
     final p = _players[i];
-    p.playbackEventStream.listen(
-      (_) {
-        if (i == _active) _broadcast();
-      },
-      onError: (Object e, StackTrace st) {
-        if (i == _active) _handleError(e);
-      },
-    );
-    p.playingStream.listen((_) {
-      if (i == _active) _broadcast();
-    });
-    p.processingStateStream.listen((state) {
-      if (i == _active && state == ProcessingState.completed && !_fading) {
-        _onCompleted();
-      }
-    });
-    p.positionStream.listen((pos) {
-      if (i == _active) _maybeStartCrossfade(pos);
-    });
-    p.durationStream.listen((d) {
-      if (i != _active || d == null) return;
-      final s = currentSong.value;
-      if (s != null) {
-        library.setDuration(s, d);
-        final item = mediaItem.value;
-        if (item != null && item.duration != d) {
-          mediaItem.add(item.copyWith(duration: d));
+    // Events from a player that was replaced (see _recreatePlayers) are
+    // ignored.
+    bool current() => i == _active && identical(_players[i], p);
+    _subs[i] = [
+      p.playbackEventStream.listen(
+        (_) {
+          if (current()) _broadcast();
+        },
+        onError: (Object e, StackTrace st) {
+          if (current()) _handleError(e, startAt: p.position);
+        },
+      ),
+      p.playingStream.listen((_) {
+        if (current()) _broadcast();
+      }),
+      p.processingStateStream.listen((state) {
+        if (!current()) return;
+        if (state == ProcessingState.ready) {
+          // The song really started: the error streak is over.
+          _failStreak = 0;
+          _retriedSongId = null;
         }
+        if (state == ProcessingState.completed && !_fading) {
+          _onCompleted();
+        }
+      }),
+      p.positionStream.listen((pos) {
+        if (current()) _maybeStartCrossfade(pos);
+      }),
+      p.durationStream.listen((d) {
+        if (!current() || d == null) return;
+        final s = currentSong.value;
+        if (s != null) {
+          library.setDuration(s, d);
+          final item = mediaItem.value;
+          if (item != null && item.duration != d) {
+            mediaItem.add(item.copyWith(duration: d));
+          }
+        }
+      }),
+    ];
+  }
+
+  /// Throws both native players away and makes new ones. Cures a player
+  /// the phone left in a broken state (a decoder or audio effect that was
+  /// taken away), which would otherwise fail every song until the app is
+  /// closed completely.
+  Future<void> _recreatePlayers() async {
+    _completeFadeNow();
+    final speed = _player.speed;
+    final old = List.of(_players);
+    for (var i = 0; i < _players.length; i++) {
+      for (final sub in _subs[i]) {
+        unawaited(sub.cancel());
       }
-    });
+      equalizer.releasePipeline(_pipelines[i]);
+      _pipelines[i] = equalizer.pipelineForNewPlayer();
+      _players[i] = AudioPlayer(audioPipeline: _pipelines[i]);
+      _listen(i);
+    }
+    _applySettings();
+    for (final p in _players) {
+      unawaited(p.setSpeed(speed).catchError((_) {}));
+    }
+    for (final p in old) {
+      unawaited(p.dispose().catchError((_) {}));
+    }
   }
 
   // ------------------------------------------------------------- public API
@@ -510,7 +555,11 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     if (other.processingState != ProcessingState.idle) unawaited(other.stop());
     try {
       await _player.setVolume(fadeInMs > 0 ? 0 : _gainFor(song));
-      await _player.setAudioSource(_sourceFor(song), initialPosition: startAt);
+      // A damaged file can leave the engine waiting forever: give up after
+      // a while and treat it as an error (fresh players, then skip).
+      await _player
+          .setAudioSource(_sourceFor(song), initialPosition: startAt)
+          .timeout(_loadTimeout);
       if (token != _loadToken) return;
       lastError.value = null;
       if (autoplay) unawaited(_player.play());
@@ -531,7 +580,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
       // A newer request replaced this one.
     } catch (e) {
       if (token != _loadToken) return;
-      _handleError(e);
+      _handleError(e, autoplay: autoplay, startAt: startAt);
     }
   }
 
@@ -561,7 +610,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     try {
       await to.setVolume(0);
       await to.setSpeed(from.speed);
-      await to.setAudioSource(_sourceFor(song));
+      await to.setAudioSource(_sourceFor(song)).timeout(_loadTimeout);
     } catch (e) {
       _fading = false;
       if (token == _loadToken && e is! PlayerInterruptedException) {
@@ -670,18 +719,73 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     );
   }
 
-  void _handleError(Object e) {
+  /// Technical detail of the last failure, for the "Detalles" button.
+  final ValueNotifier<String?> lastErrorDetail = ValueNotifier(null);
+
+  int _errorToken = -1;
+  String? _retriedSongId;
+  int _failStreak = 0;
+
+  void _handleError(Object e, {bool autoplay = true, Duration? startAt}) {
+    // just_audio may report one failure twice (thrown and as an event).
+    if (_errorToken == _loadToken) return;
+    _errorToken = _loadToken;
     final s = currentSong.value;
-    lastError.value = 'No se pudo reproducir "${s?.title ?? 'la canción'}"';
+    final idx = _index;
     debugPrint('Playback error: $e');
-    // Skip broken files automatically instead of getting stuck.
+    _recordError(s, e);
+
+    // First failure of this song: make fresh players and try once more.
+    if (s != null && _retriedSongId != s.id && idx >= 0) {
+      _retriedSongId = s.id;
+      Future<void>(() async {
+        await _recreatePlayers();
+        if (_index != idx || currentSong.value?.id != s.id) return;
+        await _playIndex(
+          idx,
+          startAt: startAt,
+          autoplay: autoplay,
+          countPlay: false,
+        );
+      });
+      return;
+    }
+
+    _failStreak++;
+    lastError.value = null;
+    lastError.value = 'No se pudo reproducir "${s?.title ?? 'la canción'}"';
+    // Skip broken files automatically instead of getting stuck, but do not
+    // run through the whole queue if nothing can play right now.
+    if (_failStreak >= 3) return;
     final next = _nextIndex(auto: false);
     if (next != null && next != _index) {
       Future<void>.delayed(
         const Duration(milliseconds: 500),
-        () => _playIndex(next),
+        () => _playIndex(next, autoplay: autoplay),
       );
     }
+  }
+
+  /// Keeps the error with its technical detail (also across restarts).
+  void _recordError(Song? s, Object e) {
+    final detail = switch (e) {
+      PlayerException(:final code, :final message) =>
+        'PlayerException $code: ${message ?? ''}',
+      PlatformException(:final code, :final message) =>
+        'PlatformException $code: ${message ?? ''}',
+      _ => e.toString(),
+    };
+    final now = DateTime.now();
+    String two(int v) => v.toString().padLeft(2, '0');
+    final when =
+        '${now.year}-${two(now.month)}-${two(now.day)} '
+        '${two(now.hour)}:${two(now.minute)}:${two(now.second)}';
+    final file = s == null ? '' : ' (${s.fileName.split('.').last})';
+    final line =
+        '$when · ${s?.title ?? '?'}$file · '
+        '${detail.length > 400 ? detail.substring(0, 400) : detail}';
+    lastErrorDetail.value = line;
+    settings.playbackErrors = [line, ...settings.playbackErrors];
   }
 
   void _onSongRemoved(String id) {

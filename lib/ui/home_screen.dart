@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../app_state.dart';
 import '../services/downloads_watcher.dart';
 import '../services/library_service.dart';
+import 'error_details.dart';
 import 'home_tab.dart';
 import 'playlists_screen.dart';
 import 'settings_screen.dart';
@@ -88,7 +89,22 @@ class _HomeScreenState extends State<HomeScreen> {
   void _showError() {
     final msg = player.lastError.value;
     if (msg == null || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    final detail = player.lastErrorDetail.value;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        // With an action Flutter keeps the bar until it is tapped; this one
+        // goes away by itself after a few seconds.
+        persist: false,
+        duration: const Duration(seconds: 6),
+        action: detail == null
+            ? null
+            : SnackBarAction(
+                label: 'Detalles',
+                onPressed: () => showPlaybackErrors(context, only: detail),
+              ),
+      ),
+    );
   }
 
   @override

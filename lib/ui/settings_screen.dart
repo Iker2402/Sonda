@@ -10,6 +10,7 @@ import 'player_sheets.dart';
 import '../models/song.dart';
 import 'home_screen.dart';
 import 'sync_screen.dart';
+import 'error_details.dart';
 import 'whats_new.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -258,6 +259,17 @@ class SettingsScreen extends StatelessWidget {
               trailing: const Icon(Icons.chevron_right),
               onTap: () => showWhatsNew(context),
             ),
+            if (settings.playbackErrors.isNotEmpty)
+              ListTile(
+                leading: const Icon(Icons.bug_report_outlined),
+                title: const Text('Errores de reproducción'),
+                subtitle: Text(
+                  '${settings.playbackErrors.length} guardados, con el detalle '
+                  'técnico para copiarlo y enviarlo',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => showPlaybackErrors(context),
+              ),
           ],
         );
       },

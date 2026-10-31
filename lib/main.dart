@@ -51,17 +51,23 @@ Future<void> main(List<String> args) async {
       preloadArtwork: true,
     ),
   );
-  await player.restoreSession();
+  // Never keep the app from opening because the last song will not load.
+  await player.restoreSession().timeout(
+    const Duration(seconds: 4),
+    onTimeout: () {},
+  );
   // The logo letter is rendered once and shared by the rail and the icon
   // (not awaited: the logo simply shows its outline until it is ready).
   unawaited(SondaGlyph.ensure());
   // Analyse songs imported before this version (one at a time, in background).
-  Future<void>.delayed(const Duration(seconds: 8), library.scheduleAnalysis);
-  Future<void>.delayed(const Duration(seconds: 5), library.scheduleVideoCovers);
+  _whenVisible(const Duration(seconds: 8), library.scheduleAnalysis);
+  _whenVisible(const Duration(seconds: 5), library.scheduleVideoCovers);
 
   runApp(MusicApp(showSplash: settings.splashEnabled));
 
-  if (DownloadsWatcher.supported) downloads.init();
+  if (DownloadsWatcher.supported) {
+    _whenVisible(Duration.zero, downloads.init);
+  }
   if (DesktopIntegration.supported) {
     desktop = DesktopIntegration(player, settings);
     await desktop.init();
@@ -73,4 +79,27 @@ Future<void> main(List<String> args) async {
     final first = library.sorted(library.allSongs).firstOrNull;
     if (result.added > 0 && first != null) await player.playSongs([first]);
   }
+}
+
+/// Runs [job] after [delay], once the app is really on screen. Android can
+/// start Sonda in the background (for example after the phone restarts, to
+/// offer "resume music"); then the work waits until the user opens it,
+/// instead of decoding songs and videos nobody asked for.
+void _whenVisible(Duration delay, void Function() job) {
+  Future<void>.delayed(delay, () {
+    final s = WidgetsBinding.instance.lifecycleState;
+    if (!Platform.isAndroid ||
+        s == AppLifecycleState.resumed ||
+        s == AppLifecycleState.inactive) {
+      job();
+      return;
+    }
+    late final AppLifecycleListener listener;
+    listener = AppLifecycleListener(
+      onResume: () {
+        listener.dispose();
+        job();
+      },
+    );
+  });
 }

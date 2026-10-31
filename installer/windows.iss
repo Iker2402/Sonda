@@ -1,6 +1,6 @@
 ; Inno Setup script: builds Sonda-Setup.exe from the Flutter release build.
 #define AppName "Sonda"
-#define AppVersion "1.5.1"
+#define AppVersion "1.5.2"
 #define BuildDir "..\build\windows\x64\runner\Release"
 
 [Setup]

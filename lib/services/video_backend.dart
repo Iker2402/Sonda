@@ -74,7 +74,14 @@ class _ExoBackend extends VideoBackend {
       videoPlayerOptions: VideoPlayerOptions(mixWithOthers: silent),
     );
     _c = c;
-    await c.initialize();
+    try {
+      await c.initialize();
+    } catch (_) {
+      // Give the decoder back right away instead of leaving it open.
+      _c = null;
+      unawaited(c.dispose());
+      rethrow;
+    }
     await c.setVolume(silent ? 0 : volume.clamp(0.0, 1.0));
     if (startAt > Duration.zero) await c.seekTo(startAt);
     c.addListener(_onTick);
@@ -130,8 +137,12 @@ class _ExoBackend extends VideoBackend {
   Future<void> setVolume(double v) =>
       _c?.setVolume(v.clamp(0.0, 1.0)) ?? Future.value();
 
+  bool _disposed = false;
+
   @override
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
     playingAtDispose = playing;
     _c?.removeListener(_onTick);
     _c?.dispose();
@@ -204,8 +215,12 @@ class _MpvBackend extends VideoBackend {
   @override
   Future<void> setVolume(double v) => _p.setVolume((v * 100).clamp(0, 100));
 
+  bool _disposed = false;
+
   @override
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
     playingAtDispose = _p.state.playing;
     _sub?.cancel();
     _p.dispose();

@@ -67,6 +67,7 @@ class _NowPlayingVideoState extends State<NowPlayingVideo> {
       );
     } catch (_) {
       if (_backend == b) _backend = null;
+      b.dispose();
     }
   }
 

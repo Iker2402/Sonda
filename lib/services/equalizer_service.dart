@@ -44,12 +44,20 @@ class EqualizerService extends ChangeNotifier {
   List<double> get gains => settings.eqGains;
   String get preset => settings.eqPreset;
 
-  /// Creates the Android effect for a new [AudioPlayer] (null elsewhere).
+  /// Creates the Android effect for a new [AudioPlayer] (null elsewhere),
+  /// with the saved settings (applied once the player is ready).
   AudioPipeline? pipelineForNewPlayer() {
     if (!Platform.isAndroid) return null;
     final eq = AndroidEqualizer();
     _android.add(eq);
+    _applyAndroid(eq);
     return AudioPipeline(androidAudioEffects: [eq]);
+  }
+
+  /// Forgets the effects of a player that is being thrown away.
+  void releasePipeline(AudioPipeline? pipeline) {
+    if (pipeline == null) return;
+    _android.removeWhere(pipeline.androidAudioEffects.contains);
   }
 
   /// Registers a libmpv player (desktop) and applies the current settings.

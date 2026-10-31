@@ -165,6 +165,13 @@ class SettingsService extends ChangeNotifier {
   set videoCoverTried(List<String> v) =>
       _prefs.setStringList('videoCoverTried', v.take(2000).toList());
 
+  /// Last playback errors with their technical detail (newest first), so a
+  /// failure can be explained even after the app was restarted.
+  List<String> get playbackErrors =>
+      _prefs.getStringList('playbackErrors') ?? const [];
+  set playbackErrors(List<String> v) =>
+      _set(() => _prefs.setStringList('playbackErrors', v.take(15).toList()));
+
   /// PC: the taskbar/window icon follows the music.
   bool get animatedTaskbarIcon => _prefs.getBool('animatedTaskbarIcon') ?? true;
   set animatedTaskbarIcon(bool v) =>

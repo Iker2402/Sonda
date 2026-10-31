@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -66,7 +67,13 @@ class VideoBackdrop extends StatefulWidget {
 
 class _VideoBackdropState extends State<VideoBackdrop>
     with WidgetsBindingObserver {
-  bool _foreground = true;
+  // Android can start the app in the background (e.g. after a restart, to
+  // offer "resume music"): no video until someone actually sees the app.
+  bool _foreground =
+      !Platform.isAndroid || _isVisible(WidgetsBinding.instance.lifecycleState);
+
+  static bool _isVisible(AppLifecycleState? s) =>
+      s == AppLifecycleState.resumed || s == AppLifecycleState.inactive;
 
   @override
   void initState() {
@@ -83,9 +90,7 @@ class _VideoBackdropState extends State<VideoBackdrop>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // "inactive" is a PC window without focus: it is still on screen.
-    final fg =
-        state == AppLifecycleState.resumed ||
-        state == AppLifecycleState.inactive;
+    final fg = _isVisible(state);
     if (fg != _foreground) setState(() => _foreground = fg);
   }
 

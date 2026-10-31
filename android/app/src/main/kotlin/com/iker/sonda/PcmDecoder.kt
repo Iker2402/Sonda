@@ -18,27 +18,57 @@ import java.nio.ByteOrder
 object PcmDecoder {
     fun decode(input: String, output: String): Int {
         val extractor = MediaExtractor()
-        extractor.setDataSource(input)
-        var trackIndex = -1
-        var format: MediaFormat? = null
-        for (i in 0 until extractor.trackCount) {
-            val f = extractor.getTrackFormat(i)
-            val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
-            if (mime.startsWith("audio/")) {
-                trackIndex = i
-                format = f
-                break
+        var codec: MediaCodec? = null
+        try {
+            extractor.setDataSource(input)
+            var trackIndex = -1
+            var format: MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val f = extractor.getTrackFormat(i)
+                val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("audio/")) {
+                    trackIndex = i
+                    format = f
+                    break
+                }
+            }
+            if (trackIndex < 0 || format == null) {
+                throw IllegalArgumentException("no audio track")
+            }
+            extractor.selectTrack(trackIndex)
+            val mime = format.getString(MediaFormat.KEY_MIME)!!
+            val c = MediaCodec.createDecoderByType(mime)
+            codec = c
+            c.configure(format, null, null, 0)
+            c.start()
+            return decodeWith(extractor, c, format, output)
+        } finally {
+            // Always give the decoder back: decoders are shared by the whole
+            // phone, and one left open can stop the music player from
+            // getting its own.
+            codec?.let {
+                try {
+                    it.stop()
+                } catch (e: Exception) {
+                }
+                try {
+                    it.release()
+                } catch (e: Exception) {
+                }
+            }
+            try {
+                extractor.release()
+            } catch (e: Exception) {
             }
         }
-        if (trackIndex < 0 || format == null) {
-            extractor.release()
-            throw IllegalArgumentException("no audio track")
-        }
-        extractor.selectTrack(trackIndex)
-        val mime = format.getString(MediaFormat.KEY_MIME)!!
-        val codec = MediaCodec.createDecoderByType(mime)
-        codec.configure(format, null, null, 0)
-        codec.start()
+    }
+
+    private fun decodeWith(
+        extractor: MediaExtractor,
+        codec: MediaCodec,
+        format: MediaFormat,
+        output: String,
+    ): Int {
 
         var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
         var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
@@ -126,9 +156,6 @@ object PcmDecoder {
             out.write(tmp, 0, tmpLen)
         } finally {
             out.close()
-            codec.stop()
-            codec.release()
-            extractor.release()
         }
         return if (decimate) sampleRate / 2 else sampleRate
     }
