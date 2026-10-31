@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
-import 'package:permission_handler/permission_handler.dart';
 
 import 'library_service.dart';
 import 'settings_service.dart';
@@ -78,14 +77,8 @@ class DownloadsWatcher extends ChangeNotifier with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) scan();
   }
 
-  List<Permission> get _permissions => [Permission.audio, Permission.videos];
-
-  Future<bool> _granted() async {
-    for (final perm in _permissions) {
-      if (await perm.status.isGranted) return true;
-    }
-    return false;
-  }
+  Future<bool> _granted() async =>
+      await _channel.invokeMethod<bool>('hasPermission') ?? false;
 
   /// Looks for new files. With [request] it asks for the permission first.
   Future<void> scan({bool request = false}) async {
@@ -94,10 +87,11 @@ class DownloadsWatcher extends ChangeNotifier with WidgetsBindingObserver {
     try {
       var ok = await _granted();
       if (!ok && request) {
-        final results = await _permissions.request();
-        ok = results.values.any((s) => s.isGranted || s.isLimited);
-        permanentlyDenied =
-            !ok && results.values.any((s) => s.isPermanentlyDenied);
+        final r = await _channel.invokeMapMethod<String, dynamic>(
+          'requestPermission',
+        );
+        ok = r?['granted'] == true;
+        permanentlyDenied = !ok && r?['permanent'] == true;
       }
       if (!ok) {
         needsPermission = true;
@@ -181,5 +175,5 @@ class DownloadsWatcher extends ChangeNotifier with WidgetsBindingObserver {
     settings.watchDownloads = false;
   }
 
-  Future<void> openSystemSettings() => openAppSettings();
+  Future<void> openSystemSettings() => _channel.invokeMethod('openSettings');
 }

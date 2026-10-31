@@ -7,7 +7,6 @@ list(APPEND FLUTTER_PLUGIN_LIST
   hotkey_manager
   media_kit_libs_windows_video
   media_kit_video
-  permission_handler_windows
   screen_retriever_windows
   share_plus
   tray_manager
