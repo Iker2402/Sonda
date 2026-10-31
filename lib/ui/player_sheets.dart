@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
+import '../services/equalizer_service.dart';
 import '../models/song.dart';
 import 'widgets/cover_art.dart';
 
@@ -249,91 +250,184 @@ Future<void> showQueueSheet(BuildContext context) {
   );
 }
 
-Future<void> showVolumeSheet(BuildContext context) {
+Future<void> showSoundSheet(BuildContext context) {
   return showModalBottomSheet(
     context: context,
-    builder: (ctx) => ListenableBuilder(
-      listenable: Listenable.merge([settings, player.currentSong]),
-      builder: (ctx, _) {
-        final song = player.currentSong.value;
-        final master = settings.masterVolume;
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+    isScrollControlled: true,
+    builder: (ctx) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.8,
+      maxChildSize: 0.95,
+      builder: (ctx, scroll) => ListenableBuilder(
+        listenable: Listenable.merge([
+          settings,
+          player.currentSong,
+          equalizer,
+          library,
+        ]),
+        builder: (ctx, _) => SoundPanel(scrollController: scroll),
+      ),
+    ),
+  );
+}
+
+/// Volume, automatic levelling and equalizer. Used by the player sheet and
+/// by the settings screen.
+class SoundPanel extends StatelessWidget {
+  const SoundPanel({super.key, this.scrollController});
+  final ScrollController? scrollController;
+
+  @override
+  Widget build(BuildContext context) {
+    final song = player.currentSong.value;
+    final master = settings.masterVolume;
+    final scheme = Theme.of(context).colorScheme;
+    final hint = TextStyle(fontSize: 12, color: scheme.onSurfaceVariant);
+    final norm = player.normalizationDb(song);
+    final gains = equalizer.gains;
+    return ListView(
+      controller: scrollController,
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+      children: [
+        const Text(
+          'Sonido',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 12),
+        Text('Volumen general: ${(master * 100).round()} %'),
+        Row(
+          children: [
+            IconButton(
+              tooltip: 'Silenciar',
+              icon: Icon(
+                master == 0
+                    ? Icons.volume_off_rounded
+                    : Icons.volume_down_rounded,
+              ),
+              onPressed: () => player.setMasterVolume(master == 0 ? 0.7 : 0),
+            ),
+            Expanded(
+              child: Slider(
+                value: master,
+                max: 1,
+                divisions: 50,
+                label: '${(master * 100).round()} %',
+                onChanged: player.setMasterVolume,
+              ),
+            ),
+            const Icon(Icons.volume_up_rounded),
+          ],
+        ),
+        if (song != null) ...[
+          Text(
+            '"${song.title}": ${(song.gain * 100).round()} %',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          Row(
+            children: [
+              const SizedBox(width: 48),
+              Expanded(
+                child: Slider(
+                  value: song.gain,
+                  max: 1,
+                  divisions: 20,
+                  label: '${(song.gain * 100).round()} %',
+                  onChanged: (v) => player.setSongGain(song, v),
+                ),
+              ),
+              TextButton(
+                onPressed: song.gain == 1
+                    ? null
+                    : () => player.setSongGain(song, 1),
+                child: const Text('100 %'),
+              ),
+            ],
+          ),
+        ],
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          value: settings.normalizeVolume,
+          onChanged: (v) => player.setNormalize(v),
+          title: const Text('Volumen uniforme'),
+          subtitle: Text(
+            song == null || song.loudnessDb == null
+                ? 'Nivela todas las canciones a la misma sonoridad (se mide al analizarlas).'
+                : !settings.normalizeVolume
+                ? 'Nivela todas las canciones a la misma sonoridad.'
+                : norm.abs() < 0.05
+                ? 'Esta canción ya está en el nivel de referencia.'
+                : 'Esta canción se ${norm < 0 ? 'baja' : 'sube'} ${norm.abs().toStringAsFixed(1).replaceAll('.', ',')} dB.',
+          ),
+        ),
+        const Divider(height: 24),
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Ecualizador',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+            ),
+            Switch(value: equalizer.enabled, onChanged: equalizer.setEnabled),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: -6,
+          children: [
+            for (final name in EqualizerService.presets.keys)
+              ChoiceChip(
+                label: Text(name),
+                selected: equalizer.enabled && equalizer.preset == name,
+                onSelected: (_) => equalizer.applyPreset(name),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Opacity(
+          opacity: equalizer.enabled ? 1 : 0.45,
+          child: SizedBox(
+            height: 190,
+            child: Row(
               children: [
-                const Text(
-                  'Volumen',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 12),
-                Text('General: ${(master * 100).round()} %'),
-                Row(
-                  children: [
-                    IconButton(
-                      tooltip: 'Silenciar',
-                      icon: Icon(
-                        master == 0
-                            ? Icons.volume_off_rounded
-                            : Icons.volume_down_rounded,
-                      ),
-                      onPressed: () =>
-                          player.setMasterVolume(master == 0 ? 0.7 : 0),
-                    ),
-                    Expanded(
-                      child: Slider(
-                        value: master,
-                        max: 1,
-                        divisions: 50,
-                        label: '${(master * 100).round()} %',
-                        onChanged: player.setMasterVolume,
-                      ),
-                    ),
-                    const Icon(Icons.volume_up_rounded),
-                  ],
-                ),
-                if (song != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    '"${song.title}": ${(song.gain * 100).round()} %',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  Row(
-                    children: [
-                      const SizedBox(width: 48),
-                      Expanded(
-                        child: Slider(
-                          value: song.gain,
-                          max: 1,
-                          divisions: 20,
-                          label: '${(song.gain * 100).round()} %',
-                          onChanged: (v) => player.setSongGain(song, v),
+                for (var i = 0; i < EqualizerService.bands.length; i++)
+                  Expanded(
+                    child: Column(
+                      children: [
+                        Text(
+                          '${gains[i] >= 0 ? '+' : ''}${gains[i].round()}',
+                          style: const TextStyle(fontSize: 12),
                         ),
-                      ),
-                      TextButton(
-                        onPressed: song.gain == 1
-                            ? null
-                            : () => player.setSongGain(song, 1),
-                        child: const Text('100 %'),
-                      ),
-                    ],
-                  ),
-                  Text(
-                    'El volumen de cada canción se guarda. Baja el de las que suenan demasiado fuerte.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                        Expanded(
+                          child: RotatedBox(
+                            quarterTurns: -1,
+                            child: Slider(
+                              value: gains[i],
+                              min: EqualizerService.minDb,
+                              max: EqualizerService.maxDb,
+                              divisions: 24,
+                              onChanged: (v) => equalizer.setGain(i, v),
+                            ),
+                          ),
+                        ),
+                        Text(
+                          EqualizerService.labels[i],
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ],
                     ),
                   ),
-                ],
               ],
             ),
           ),
-        );
-      },
-    ),
-  );
+        ),
+        Text(
+          'Graves a la izquierda, agudos a la derecha. En Android usa el ecualizador del sistema; en PC, filtros propios.',
+          style: hint,
+        ),
+      ],
+    );
+  }
 }

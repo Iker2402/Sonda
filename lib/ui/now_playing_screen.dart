@@ -656,9 +656,9 @@ class _BottomActions extends StatelessWidget {
           },
         ),
         IconButton(
-          tooltip: 'Volumen',
+          tooltip: 'Sonido: volumen y ecualizador',
           icon: const Icon(Icons.volume_up_rounded),
-          onPressed: () => showVolumeSheet(context),
+          onPressed: () => showSoundSheet(context),
         ),
         if (song.isVideo)
           IconButton(

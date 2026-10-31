@@ -270,20 +270,22 @@ class LibraryService extends ChangeNotifier {
   /// Song ids currently being analysed (UI can show a small badge).
   final ValueNotifier<String?> analysing = ValueNotifier(null);
 
+  bool _needsAnalysis(Song s) =>
+      (s.spectrumFile == null || s.loudnessDb == null) &&
+      !_analysisFailed.contains(s.id);
+
+  /// Songs still waiting to be analysed (spectrum + loudness).
+  int get pendingAnalysis => _songs.values.where(_needsAnalysis).length;
+
   /// Analyses, one at a time in the background, every song that still has
-  /// no spectrum file. Cheap to call repeatedly.
+  /// no spectrum file or loudness. Cheap to call repeatedly.
   void scheduleAnalysis() {
     if (_analysing) return;
     _analysing = true;
     Future<void>(() async {
       try {
         while (true) {
-          final next = _songs.values
-              .where(
-                (s) =>
-                    s.spectrumFile == null && !_analysisFailed.contains(s.id),
-              )
-              .firstOrNull;
+          final next = _songs.values.where(_needsAnalysis).firstOrNull;
           if (next == null) break;
           analysing.value = next.id;
           try {
@@ -308,14 +310,16 @@ class LibraryService extends ChangeNotifier {
     final out = '${s.id}.spec';
     try {
       final res = await PcmDecoder.decode(musicPath(s), pcm);
-      await analyzePcmFile(
+      final loudness = await analyzePcmFile(
         pcmPath: res.path,
         sampleRate: res.sampleRate,
         outPath: p.join(spectrumDir.path, out),
       );
       s.spectrumFile = out;
+      s.loudnessDb = loudness ?? SpectrumData.silentDb;
       _scheduleSave();
       onSpectrumReady?.call(s);
+      notifyListeners();
     } finally {
       _deleteQuietly(pcm);
     }
@@ -412,6 +416,21 @@ class LibraryService extends ChangeNotifier {
 
   void update(Song s) {
     _songs[s.id] = s;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// Adds a song whose files are already in place (restored from a copy).
+  void addRestored(Song s) {
+    _songs[s.id] = s;
+    _scheduleSave();
+    notifyListeners();
+    if (_needsAnalysis(s)) scheduleAnalysis();
+  }
+
+  /// Adds a playlist that keeps its original id (restored from a copy).
+  void restorePlaylist(Playlist pl) {
+    playlists.add(pl);
     _scheduleSave();
     notifyListeners();
   }

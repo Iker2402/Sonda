@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../models/song.dart';
+import 'equalizer_service.dart';
 import 'library_service.dart';
 import 'settings_service.dart';
 import 'spectrum.dart';
@@ -19,13 +20,16 @@ import 'spectrum.dart';
 /// lock-screen state. audio_service keeps the process alive in the background
 /// with a foreground service on Android.
 class MusicHandler extends BaseAudioHandler with SeekHandler {
-  MusicHandler(this.library, this.settings) {
+  MusicHandler(this.library, this.settings, this.equalizer) {
     for (var i = 0; i < _players.length; i++) {
       _listen(i);
     }
     library.onSongRemoved = _onSongRemoved;
     library.onSpectrumReady = (s) {
-      if (currentSong.value?.id == s.id) _loadSpectrum(s);
+      if (currentSong.value?.id == s.id) {
+        _loadSpectrum(s);
+        _applyVolumeNow(); // loudness is known now
+      }
     };
     settings.addListener(_applySettings);
     _applySettings();
@@ -34,8 +38,12 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
 
   final LibraryService library;
   final SettingsService settings;
+  final EqualizerService equalizer;
 
-  final List<AudioPlayer> _players = [AudioPlayer(), AudioPlayer()];
+  late final List<AudioPlayer> _players = [
+    AudioPlayer(audioPipeline: equalizer.pipelineForNewPlayer()),
+    AudioPlayer(audioPipeline: equalizer.pipelineForNewPlayer()),
+  ];
   int _active = 0;
   AudioPlayer get _player => _players[_active];
 
@@ -116,9 +124,28 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
 
   int get currentIndex => _index;
 
-  /// Effective player volume for a song: master volume x per-song volume.
-  double _gainFor(Song? s) =>
-      (settings.masterVolume * (s?.gain ?? 1.0)).clamp(0.0, 1.0);
+  /// Loudness every song is levelled to when "volumen uniforme" is on.
+  static const targetLoudnessDb = -16.0;
+
+  /// Automatic level correction for [s] in dB (0 when unknown or disabled).
+  double normalizationDb(Song? s) {
+    if (!settings.normalizeVolume) return 0;
+    final l = s?.loudnessDb;
+    if (l == null || l <= SpectrumData.silentDb + 1) return 0;
+    return (targetLoudnessDb - l).clamp(-15.0, 6.0);
+  }
+
+  /// Effective player volume for a song:
+  /// master volume x per-song volume x automatic levelling.
+  double _gainFor(Song? s) {
+    final norm = pow(10, normalizationDb(s) / 20).toDouble();
+    return (settings.masterVolume * (s?.gain ?? 1.0) * norm).clamp(0.0, 1.0);
+  }
+
+  void setNormalize(bool on) {
+    settings.normalizeVolume = on;
+    _applyVolumeNow();
+  }
 
   /// Live master volume change (persisted by settings).
   void setMasterVolume(double v) {
@@ -719,13 +746,17 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
 
   void _saveSession() {
     _sessionSaveTimer?.cancel();
-    _sessionSaveTimer = Timer(const Duration(seconds: 1), () {
-      settings.saveSession(
-        _songs.map((s) => s.id).toList(),
-        _index,
-        _player.position.inMilliseconds,
-      );
-    });
+    _sessionSaveTimer = Timer(const Duration(seconds: 1), saveSessionNow);
+  }
+
+  /// Writes the queue and position immediately (used when quitting on PC).
+  Future<void> saveSessionNow() async {
+    _sessionSaveTimer?.cancel();
+    await settings.saveSession(
+      _songs.map((s) => s.id).toList(),
+      _index,
+      _player.position.inMilliseconds,
+    );
   }
 
   /// Restores the last queue (paused) so the app opens where you left it.

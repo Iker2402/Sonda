@@ -90,6 +90,74 @@ class SettingsService extends ChangeNotifier {
     await _prefs.setInt('lastPos', posMs);
   }
 
+  // ---- Sound ----------------------------------------------------------
+
+  /// Level every song to the same loudness (measured when analysed).
+  bool get normalizeVolume => _prefs.getBool('normalize') ?? true;
+  set normalizeVolume(bool v) => _set(() => _prefs.setBool('normalize', v));
+
+  bool get eqEnabled => _prefs.getBool('eqOn') ?? false;
+  set eqEnabled(bool v) => _set(() => _prefs.setBool('eqOn', v));
+
+  /// Gain in dB of each equalizer band (see EqualizerService.bands).
+  List<double> get eqGains {
+    final raw = _prefs.getStringList('eqGains') ?? const [];
+    final g = raw.map((e) => double.tryParse(e) ?? 0.0).toList();
+    while (g.length < 5) {
+      g.add(0);
+    }
+    return g.take(5).toList();
+  }
+
+  set eqGains(List<double> g) => _set(
+    () => _prefs.setStringList(
+      'eqGains',
+      g.map((e) => e.toStringAsFixed(1)).toList(),
+    ),
+  );
+
+  String get eqPreset => _prefs.getString('eqPreset') ?? 'Plano';
+  set eqPreset(String v) => _set(() => _prefs.setString('eqPreset', v));
+
+  // ---- Desktop --------------------------------------------------------
+
+  /// Closing the window keeps playing from the tray icon.
+  bool get closeToTray => _prefs.getBool('closeToTray') ?? true;
+  set closeToTray(bool v) => _set(() => _prefs.setBool('closeToTray', v));
+
+  /// Last window position/size: [x, y, width, height].
+  List<double>? get windowBounds {
+    final raw = _prefs.getStringList('windowBounds');
+    if (raw == null || raw.length != 4) return null;
+    final v = raw.map(double.tryParse).toList();
+    return v.contains(null) ? null : v.cast<double>();
+  }
+
+  set windowBounds(List<double>? b) => b == null
+      ? _prefs.remove('windowBounds')
+      : _prefs.setStringList(
+          'windowBounds',
+          b.map((e) => e.toStringAsFixed(0)).toList(),
+        );
+
+  // ---- Phone ----------------------------------------------------------
+
+  /// Offer to import new songs that appear in the Downloads folder.
+  bool get watchDownloads => _prefs.getBool('watchDownloads') ?? true;
+  set watchDownloads(bool v) => _set(() => _prefs.setBool('watchDownloads', v));
+
+  /// Files the user already dismissed from the Downloads banner.
+  List<String> get ignoredDownloads =>
+      _prefs.getStringList('ignoredDownloads') ?? const [];
+  set ignoredDownloads(List<String> v) =>
+      _prefs.setStringList('ignoredDownloads', v.take(500).toList());
+
+  // ---- Misc -----------------------------------------------------------
+
+  /// App version the "what's new" dialog was last shown for.
+  String? get lastSeenVersion => _prefs.getString('lastSeenVersion');
+  set lastSeenVersion(String v) => _prefs.setString('lastSeenVersion', v);
+
   void _set(Future<bool> Function() write) {
     write();
     notifyListeners();

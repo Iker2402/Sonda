@@ -6,6 +6,9 @@ import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 
 import 'app_state.dart';
 import 'services/audio_handler.dart';
+import 'services/backup_service.dart';
+import 'services/desktop_integration.dart';
+import 'services/equalizer_service.dart';
 import 'services/library_service.dart';
 import 'services/settings_service.dart';
 import 'ui/app.dart';
@@ -18,13 +21,18 @@ Future<void> main(List<String> args) async {
     JustAudioMediaKit.title = 'Sonda';
   }
 
+  await DesktopIntegration.prepare();
   settings = SettingsService();
   await settings.load();
   library = LibraryService(settings);
   await library.load();
+  equalizer = EqualizerService(settings);
+  backup = BackupService(library);
+  // Desktop: every libmpv player gets the equalizer filters.
+  JustAudioMediaKit.onPlayerCreated = equalizer.attachMpv;
 
   player = await AudioService.init(
-    builder: () => MusicHandler(library, settings),
+    builder: () => MusicHandler(library, settings, equalizer),
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'com.iker.sonda.playback',
       androidNotificationChannelName: 'Reproducción',
@@ -40,6 +48,11 @@ Future<void> main(List<String> args) async {
   Future<void>.delayed(const Duration(seconds: 8), library.scheduleAnalysis);
 
   runApp(MusicApp(showSplash: settings.splashEnabled));
+
+  if (DesktopIntegration.supported) {
+    desktop = DesktopIntegration(player, settings);
+    await desktop.init();
+  }
 
   // PC: "Abrir con…" / dragging files onto the .exe imports them.
   if ((Platform.isWindows || Platform.isLinux) && args.isNotEmpty) {

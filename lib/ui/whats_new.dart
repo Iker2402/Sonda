@@ -1,0 +1,124 @@
+import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+
+import '../app_state.dart';
+
+/// What changed in each version, newest first. Shown once after an update
+/// and always available from Ajustes.
+const changelog = <String, List<String>>{
+  '1.3.0': [
+    'Volumen uniforme: todas las canciones suenan al mismo nivel. Se puede desactivar en Ajustes.',
+    'Ecualizador de cinco bandas con presets, desde el botón de sonido del reproductor.',
+    'En Windows: teclas multimedia del teclado, icono en la bandeja (la música sigue al cerrar la ventana) y la ventana recuerda su tamaño y posición.',
+    'Copia de seguridad: guarda toda la biblioteca en un zip y añádela en otro dispositivo sin duplicados.',
+    'Modo karaoke: letra a pantalla completa, línea a línea, desde el panel de letra.',
+    'Canciones agrupadas por artista y por álbum.',
+    'En Ajustes se ve cómo va el análisis de las canciones.',
+  ],
+  '1.2.1': [
+    'Las barras del espectro salen desde el suelo.',
+    'El vídeo de Inicio es mucho más grande y el difuminado de los bordes es muy sutil.',
+  ],
+  '1.2.0': [
+    'Espectro real de cada canción, analizado una vez al importarla.',
+    'Nuevo logo: una S hueca llena con el espectro, y la canción del arranque sigue sonando.',
+    'Vista previa del vídeo en Inicio, sincronizada con el audio.',
+  ],
+  '1.1.0': [
+    'Volumen general y por canción, pantalla de vídeo, edición de etiquetas, atajos de teclado y diseño morado.',
+  ],
+  '1.0.0': ['Primera versión: tu música, sin internet.'],
+};
+
+Future<String> appVersion() async {
+  try {
+    return (await PackageInfo.fromPlatform()).version;
+  } catch (_) {
+    return changelog.keys.first;
+  }
+}
+
+/// Shows the news once per update. Nothing on a fresh install.
+Future<void> maybeShowWhatsNew(BuildContext context) async {
+  final v = await appVersion();
+  final seen = settings.lastSeenVersion;
+  if (seen == v) return;
+  settings.lastSeenVersion = v;
+  // Fresh install (nothing imported yet): no news to tell.
+  if (seen == null && library.count == 0) return;
+  if (!changelog.containsKey(v) || !context.mounted) return;
+  await showWhatsNew(context, version: v);
+}
+
+/// [version] limits the dialog to one version; otherwise every version.
+Future<void> showWhatsNew(BuildContext context, {String? version}) {
+  final versions = version == null
+      ? changelog.keys.toList()
+      : [if (changelog.containsKey(version)) version];
+  return showDialog<void>(
+    context: context,
+    builder: (context) {
+      final theme = Theme.of(context);
+      return AlertDialog(
+        icon: const Icon(Icons.auto_awesome_rounded),
+        title: Text(
+          version == null
+              ? 'Novedades de Sonda'
+              : 'Novedades de Sonda $version',
+        ),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final v in versions) ...[
+                  if (version == null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12, bottom: 4),
+                      child: Text(
+                        'Versión $v',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: theme.colorScheme.primary,
+                        ),
+                      ),
+                    ),
+                  for (final line in changelog[v]!)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2, right: 10),
+                            child: Icon(
+                              Icons.check_circle_rounded,
+                              size: 18,
+                              color: theme.colorScheme.primary,
+                            ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              line,
+                              style: theme.textTheme.bodyMedium,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Entendido'),
+          ),
+        ],
+      );
+    },
+  );
+}

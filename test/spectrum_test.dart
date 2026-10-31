@@ -5,6 +5,27 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sonda/services/spectrum.dart';
 
 void main() {
+  test('loudness of a half-scale tone is about -9 dB', () {
+    const sr = 22050;
+    final n = sr * 4;
+    final pcm = Int16List(n);
+    for (var i = 0; i < n; i++) {
+      pcm[i] = (sin(2 * pi * 440 * i / sr) * 32767 * 0.5).round();
+    }
+    final d = analyzePcm(pcm, sampleRate: sr);
+    // 0.5 amplitude sine: RMS = 0.354 -> -9.0 dB.
+    expect(d.loudnessDb, isNotNull);
+    expect(d.loudnessDb!, closeTo(-9.0, 1.0));
+    final back = SpectrumData.decode(d.encode())!;
+    expect(back.loudnessDb!, closeTo(d.loudnessDb!, 0.01));
+  });
+
+  test('silence has no loudness', () {
+    final d = analyzePcm(Int16List(22050 * 2), sampleRate: 22050);
+    expect(d.loudnessDb, isNull);
+    expect(SpectrumData.decode(d.encode())!.loudnessDb, isNull);
+  });
+
   test(
     'a 440 Hz tone lights the right band and round-trips through encode',
     () {

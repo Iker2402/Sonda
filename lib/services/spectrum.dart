@@ -10,15 +10,28 @@ import 'dart:typed_data';
 /// File layout (little endian): "SPEC", version u8, fps u8, bands u8,
 /// frames u32, then frames x (bands + 1) bytes (last byte = loudness).
 class SpectrumData {
-  SpectrumData._(this.fps, this.bands, this.frameCount, this._data);
+  SpectrumData._(
+    this.fps,
+    this.bands,
+    this.frameCount,
+    this._data, {
+    this.loudnessDb,
+  });
 
   final int fps;
   final int bands;
   final int frameCount;
   final Uint8List _data;
 
+  /// Integrated loudness of the song in dB (gated RMS, 0 dB = full scale),
+  /// or `null` for silence / files analysed by an older version.
+  final double? loudnessDb;
+
   static const _magic = [0x53, 0x50, 0x45, 0x43]; // SPEC
-  static const version = 1;
+  static const version = 2;
+
+  /// Value stored when the song is silent (no loudness could be measured).
+  static const silentDb = -100.0;
 
   int get _stride => bands + 1;
 
@@ -52,8 +65,10 @@ class SpectrumData {
     b.addByte(version);
     b.addByte(fps);
     b.addByte(bands);
-    final fc = ByteData(4)..setUint32(0, frameCount, Endian.little);
-    b.add(fc.buffer.asUint8List());
+    final head = ByteData(8)
+      ..setUint32(0, frameCount, Endian.little)
+      ..setFloat32(4, loudnessDb ?? silentDb, Endian.little);
+    b.add(head.buffer.asUint8List());
     b.add(_data);
     return b.toBytes();
   }
@@ -63,16 +78,28 @@ class SpectrumData {
     for (var i = 0; i < 4; i++) {
       if (bytes[i] != _magic[i]) return null;
     }
-    if (bytes[4] != version) return null;
+    final v = bytes[4];
+    if (v != 1 && v != 2) return null;
     final fps = bytes[5], bands = bytes[6];
-    final frames = ByteData.sublistView(
-      bytes,
-      7,
-      11,
-    ).getUint32(0, Endian.little);
-    final need = 11 + frames * (bands + 1);
+    final bd = ByteData.sublistView(bytes);
+    final frames = bd.getUint32(7, Endian.little);
+    double? loudness;
+    var offset = 11;
+    if (v == 2) {
+      if (bytes.length < 15) return null;
+      final l = bd.getFloat32(11, Endian.little);
+      loudness = l <= silentDb + 1 ? null : l;
+      offset = 15;
+    }
+    final need = offset + frames * (bands + 1);
     if (bytes.length < need) return null;
-    return SpectrumData._(fps, bands, frames, bytes.sublist(11, need));
+    return SpectrumData._(
+      fps,
+      bands,
+      frames,
+      bytes.sublist(offset, need),
+      loudnessDb: loudness,
+    );
   }
 
   static Future<SpectrumData?> load(String path) async {
@@ -83,8 +110,9 @@ class SpectrumData {
 }
 
 /// Analyses mono 16-bit little-endian PCM (optionally with a WAV header) and
-/// writes the spectrum file. Runs in a background isolate.
-Future<void> analyzePcmFile({
+/// writes the spectrum file. Runs in a background isolate. Returns the
+/// measured loudness in dB (`null` when the file is silent).
+Future<double?> analyzePcmFile({
   required String pcmPath,
   required int sampleRate,
   required String outPath,
@@ -101,6 +129,7 @@ Future<void> analyzePcmFile({
       bands: bands,
     );
     await File(outPath).writeAsBytes(data.encode(), flush: true);
+    return data.loudnessDb;
   });
 }
 
@@ -180,7 +209,36 @@ SpectrumData analyzePcm(
       255,
     );
   }
-  return SpectrumData._(fps, bands, frameCount, out);
+  return SpectrumData._(
+    fps,
+    bands,
+    frameCount,
+    out,
+    loudnessDb: integratedLoudness(levels, fps),
+  );
+}
+
+/// Loudness of a song from its per-frame RMS values: the mean power of
+/// 400 ms blocks, ignoring silence (below -60 dB) and anything more than
+/// 10 dB quieter than the average (a simplified EBU R128 gate). Returns dB
+/// relative to full scale, or `null` when everything is silent.
+double? integratedLoudness(Float32List rmsPerFrame, int fps) {
+  final block = max(1, (fps * 0.4).round());
+  final powers = <double>[];
+  for (var i = 0; i + block <= rmsPerFrame.length; i += block ~/ 2) {
+    var sum = 0.0;
+    for (var k = i; k < i + block; k++) {
+      sum += rmsPerFrame[k] * rmsPerFrame[k];
+    }
+    final pw = sum / block;
+    if (pw > 1e-6) powers.add(pw); // -60 dB absolute gate
+  }
+  if (powers.isEmpty) return null;
+  final mean = powers.reduce((a, b) => a + b) / powers.length;
+  final gate = mean / 10; // -10 dB relative gate
+  final kept = powers.where((pw) => pw >= gate).toList();
+  final m = kept.reduce((a, b) => a + b) / kept.length;
+  return 10 * log(m) / ln10;
 }
 
 /// In-place iterative radix-2 FFT.

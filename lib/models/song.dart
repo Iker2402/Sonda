@@ -89,6 +89,10 @@ class Song {
   /// File name inside the spectrum folder (pre-computed analysis).
   String? spectrumFile;
 
+  /// Measured loudness in dB (see [integratedLoudness]); `null` until the
+  /// song has been analysed. -100 means silent.
+  double? loudnessDb;
+
   bool get isVideo =>
       videoExtensions.contains(p.extension(fileName).toLowerCase());
 
@@ -162,29 +166,35 @@ class Song {
     'year': year,
     'genre': genre,
     'spectrumFile': spectrumFile,
+    'loudnessDb': loudnessDb,
   };
 
-  factory Song.fromJson(Map<String, dynamic> j) => Song(
-    id: j['id'] as String,
-    title: j['title'] as String? ?? '',
-    artist: j['artist'] as String? ?? '',
-    album: j['album'] as String? ?? '',
-    fileName: j['fileName'] as String,
-    durationMs: j['durationMs'] as int? ?? 0,
-    coverFile: j['coverFile'] as String?,
-    lyricsFile: j['lyricsFile'] as String?,
-    seedColor: j['seedColor'] as int?,
-    customColor: j['customColor'] as int?,
-    style: SongStyle.values.where((s) => s.name == j['style']).firstOrNull,
-    favorite: j['favorite'] as bool? ?? false,
-    playCount: j['playCount'] as int? ?? 0,
-    lastPlayedAt: j['lastPlayedAt'] as int? ?? 0,
-    addedAt: j['addedAt'] as int? ?? 0,
-    sourceKey: j['sourceKey'] as String?,
-    gain: ((j['gain'] as num?)?.toDouble() ?? 1.0).clamp(0.0, 1.0),
-    year: j['year'] as int?,
-    genre: j['genre'] as String?,
-  )..spectrumFile = j['spectrumFile'] as String?;
+  factory Song.fromJson(Map<String, dynamic> j) =>
+      Song(
+          id: j['id'] as String,
+          title: j['title'] as String? ?? '',
+          artist: j['artist'] as String? ?? '',
+          album: j['album'] as String? ?? '',
+          fileName: j['fileName'] as String,
+          durationMs: j['durationMs'] as int? ?? 0,
+          coverFile: j['coverFile'] as String?,
+          lyricsFile: j['lyricsFile'] as String?,
+          seedColor: j['seedColor'] as int?,
+          customColor: j['customColor'] as int?,
+          style: SongStyle.values
+              .where((s) => s.name == j['style'])
+              .firstOrNull,
+          favorite: j['favorite'] as bool? ?? false,
+          playCount: j['playCount'] as int? ?? 0,
+          lastPlayedAt: j['lastPlayedAt'] as int? ?? 0,
+          addedAt: j['addedAt'] as int? ?? 0,
+          sourceKey: j['sourceKey'] as String?,
+          gain: ((j['gain'] as num?)?.toDouble() ?? 1.0).clamp(0.0, 1.0),
+          year: j['year'] as int?,
+          genre: j['genre'] as String?,
+        )
+        ..spectrumFile = j['spectrumFile'] as String?
+        ..loudnessDb = (j['loudnessDb'] as num?)?.toDouble();
 }
 
 class Playlist {

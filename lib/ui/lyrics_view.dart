@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../models/song.dart';
 import '../utils/lrc.dart';
+import 'karaoke_screen.dart';
 import 'lyrics_editor.dart';
 
 class LyricsView extends StatefulWidget {
@@ -149,14 +150,23 @@ class _LyricsViewState extends State<LyricsView> {
                   ),
                 ),
               const SizedBox(height: 12),
-              Center(
-                child: TextButton.icon(
-                  onPressed: () => _openEditor(context),
-                  icon: const Icon(Icons.edit_note_rounded),
-                  label: Text(
-                    l.synced ? 'Editar letra' : 'Editar o sincronizar letra',
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 8,
+                children: [
+                  TextButton.icon(
+                    onPressed: () => openKaraoke(context),
+                    icon: const Icon(Icons.mic_rounded),
+                    label: const Text('Karaoke'),
                   ),
-                ),
+                  TextButton.icon(
+                    onPressed: () => _openEditor(context),
+                    icon: const Icon(Icons.edit_note_rounded),
+                    label: Text(
+                      l.synced ? 'Editar letra' : 'Editar o sincronizar letra',
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

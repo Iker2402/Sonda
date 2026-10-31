@@ -10,6 +10,7 @@ import 'home_tab.dart';
 import 'playlists_screen.dart';
 import 'settings_screen.dart';
 import 'songs_tab.dart';
+import 'whats_new.dart';
 import 'widgets/mini_player.dart';
 
 bool get isDesktop =>
@@ -37,6 +38,9 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     player.lastError.addListener(_showError);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) maybeShowWhatsNew(context);
+    });
   }
 
   @override

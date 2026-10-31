@@ -3,11 +3,14 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../models/song.dart';
 import '../services/settings_service.dart';
+import 'group_screen.dart';
 import 'home_screen.dart';
 import 'home_tab.dart';
 import 'widgets/song_tile.dart';
 
 enum _Filter { todas, favoritas, videos }
+
+enum _View { canciones, artistas, albumes }
 
 class SongsTab extends StatefulWidget {
   const SongsTab({super.key});
@@ -20,6 +23,7 @@ class _SongsTabState extends State<SongsTab> {
   final _search = TextEditingController();
   String _query = '';
   _Filter _filter = _Filter.todas;
+  _View _view = _View.canciones;
 
   @override
   void dispose() {
@@ -47,6 +51,11 @@ class _SongsTabState extends State<SongsTab> {
       builder: (context, _) {
         if (library.count == 0) return const EmptyLibrary();
         final songs = _songs();
+        final groups = switch (_view) {
+          _View.canciones => const <SongGroup>[],
+          _View.artistas => groupByArtist(songs),
+          _View.albumes => groupByAlbum(songs),
+        };
         final theme = Theme.of(context);
         return CustomScrollView(
           slivers: [
@@ -104,28 +113,79 @@ class _SongsTabState extends State<SongsTab> {
             ),
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
-                child: Row(
-                  children: [
-                    for (final f in _Filter.values) ...[
-                      ChoiceChip(
-                        label: Text(switch (f) {
-                          _Filter.todas => 'Todas',
-                          _Filter.favoritas => 'Favoritas',
-                          _Filter.videos => 'Vídeos',
-                        }),
-                        selected: _filter == f,
-                        onSelected: (_) => setState(() => _filter = f),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    const Spacer(),
-                    Text('${songs.length}', style: theme.textTheme.labelLarge),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                child: SegmentedButton<_View>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(
+                      value: _View.canciones,
+                      label: Text('Canciones'),
+                      icon: Icon(Icons.music_note_rounded),
+                    ),
+                    ButtonSegment(
+                      value: _View.artistas,
+                      label: Text('Artistas'),
+                      icon: Icon(Icons.person_rounded),
+                    ),
+                    ButtonSegment(
+                      value: _View.albumes,
+                      label: Text('Álbumes'),
+                      icon: Icon(Icons.album_rounded),
+                    ),
                   ],
+                  selected: {_view},
+                  onSelectionChanged: (v) => setState(() => _view = v.first),
                 ),
               ),
             ),
-            if (songs.isNotEmpty)
+            if (_view != _View.canciones)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 2),
+                  child: Text(
+                    '${groups.length} ${_view == _View.artistas ? 'artistas' : 'álbumes'}',
+                    style: theme.textTheme.labelLarge,
+                  ),
+                ),
+              )
+            else
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+                  child: Row(
+                    children: [
+                      for (final f in _Filter.values) ...[
+                        ChoiceChip(
+                          label: Text(switch (f) {
+                            _Filter.todas => 'Todas',
+                            _Filter.favoritas => 'Favoritas',
+                            _Filter.videos => 'Vídeos',
+                          }),
+                          selected: _filter == f,
+                          onSelected: (_) => setState(() => _filter = f),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      const Spacer(),
+                      Text(
+                        '${songs.length}',
+                        style: theme.textTheme.labelLarge,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            if (_view != _View.canciones)
+              SliverList.builder(
+                itemCount: groups.length,
+                itemBuilder: (context, i) => GroupTile(
+                  group: groups[i],
+                  icon: _view == _View.artistas
+                      ? Icons.person_rounded
+                      : Icons.album_rounded,
+                ),
+              )
+            else if (songs.isNotEmpty)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
@@ -157,7 +217,7 @@ class _SongsTabState extends State<SongsTab> {
                 hasScrollBody: false,
                 child: Center(child: Text('Sin resultados')),
               )
-            else
+            else if (_view == _View.canciones)
               SliverList.builder(
                 itemCount: songs.length,
                 itemBuilder: (context, i) => SongTile(

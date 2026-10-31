@@ -3,8 +3,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
+import '../services/backup_service.dart';
+import 'player_sheets.dart';
 import '../models/song.dart';
 import 'home_screen.dart';
+import 'whats_new.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -40,6 +43,26 @@ class SettingsScreen extends StatelessWidget {
                 label: '${(settings.masterVolume * 100).round()} %',
                 onChanged: player.setMasterVolume,
               ),
+            ),
+            SwitchListTile(
+              secondary: const Icon(Icons.align_vertical_center_rounded),
+              value: settings.normalizeVolume,
+              onChanged: player.setNormalize,
+              title: const Text('Volumen uniforme'),
+              subtitle: const Text(
+                'Nivela todas las canciones a la misma sonoridad para que ninguna suene de repente mucho más fuerte.',
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.equalizer_rounded),
+              title: const Text('Ecualizador'),
+              subtitle: Text(
+                settings.eqEnabled
+                    ? 'Activado: ${settings.eqPreset}'
+                    : 'Desactivado',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => showSoundSheet(context),
             ),
             ListTile(
               leading: const Icon(Icons.join_inner_rounded),
@@ -160,13 +183,26 @@ class SettingsScreen extends StatelessWidget {
               ),
               subtitle: SelectableText(library.root.path),
             ),
+            const _AnalysisTile(),
+            const _Section('Copia de seguridad'),
+            const _BackupTiles(),
             const _Section('Acerca de'),
-            const ListTile(
-              leading: Icon(Icons.info_outline_rounded),
-              title: Text('Sonda'),
-              subtitle: Text(
-                'Funciona 100% sin internet. Tu música se queda en tu dispositivo.',
+            FutureBuilder<String>(
+              future: appVersion(),
+              builder: (context, snap) => ListTile(
+                leading: const Icon(Icons.info_outline_rounded),
+                title: Text('Sonda ${snap.data ?? ''}'),
+                subtitle: const Text(
+                  'Funciona 100% sin internet. Tu música se queda en tu dispositivo.',
+                ),
               ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.auto_awesome_outlined),
+              title: const Text('Novedades'),
+              subtitle: const Text('Qué ha cambiado en cada versión'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => showWhatsNew(context),
             ),
           ],
         );
@@ -191,4 +227,157 @@ class _Section extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _BackupTiles extends StatelessWidget {
+  const _BackupTiles();
+
+  @override
+  Widget build(BuildContext context) {
+    final onPhone = Platform.isAndroid || Platform.isIOS;
+    return ValueListenableBuilder<BackupProgress?>(
+      valueListenable: backup.progress,
+      builder: (context, prog, _) {
+        if (prog != null) {
+          return ListTile(
+            leading: const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(strokeWidth: 2.5),
+            ),
+            title: Text(
+              prog.total > 0
+                  ? '${prog.label}: ${prog.done} de ${prog.total}'
+                  : '${prog.label}…',
+            ),
+            subtitle: prog.total > 0
+                ? Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: LinearProgressIndicator(
+                      value: prog.done / prog.total,
+                    ),
+                  )
+                : null,
+          );
+        }
+        return Column(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.archive_outlined),
+              title: const Text('Guardar copia de la biblioteca'),
+              subtitle: Text(
+                onPhone
+                    ? 'Un zip con tu música, portadas, letras y listas. Se comparte para guardarlo en Archivos, Drive o enviarlo al PC.'
+                    : 'Un zip con tu música, portadas, letras y listas, en la carpeta que elijas. Sirve para pasarla al móvil.',
+              ),
+              onTap: () => _export(context),
+            ),
+            ListTile(
+              leading: const Icon(Icons.unarchive_outlined),
+              title: const Text('Añadir desde una copia'),
+              subtitle: const Text(
+                'Elige un zip de Sonda: se añade lo que falte sin duplicar nada.',
+              ),
+              onTap: () => _restore(context),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _export(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final path = await backup.export();
+      if (path == null) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            Platform.isAndroid || Platform.isIOS
+                ? 'Copia creada'
+                : 'Copia guardada en $path',
+          ),
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('No se pudo crear la copia: $e')),
+      );
+    }
+  }
+
+  Future<void> _restore(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final r = await backup.restore();
+      if (r == null) return;
+      final parts = <String>[
+        if (r.added > 0) '${r.added} canciones añadidas',
+        if (r.playlists > 0) '${r.playlists} listas nuevas',
+        if (r.alreadyThere > 0) '${r.alreadyThere} ya estaban',
+        if (r.failed > 0) '${r.failed} con errores',
+      ];
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            parts.isEmpty ? 'La copia no tenía canciones' : parts.join(' · '),
+          ),
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('No se pudo leer la copia: $e')),
+      );
+    }
+  }
+}
+
+/// How the background analysis (spectrum + loudness) is going.
+class _AnalysisTile extends StatelessWidget {
+  const _AnalysisTile();
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<String?>(
+      valueListenable: library.analysing,
+      builder: (context, currentId, _) {
+        final total = library.count;
+        final pending = library.pendingAnalysis;
+        final done = total - pending;
+        if (currentId == null && pending == 0) {
+          return const ListTile(
+            leading: Icon(Icons.check_circle_outline_rounded),
+            title: Text('Todas las canciones analizadas'),
+            subtitle: Text(
+              'Espectro y sonoridad listos para el volumen uniforme y las barras.',
+            ),
+          );
+        }
+        final current = currentId == null ? null : library.byId(currentId);
+        return ListTile(
+          leading: const SizedBox(
+            width: 24,
+            height: 24,
+            child: CircularProgressIndicator(strokeWidth: 2.5),
+          ),
+          title: Text('Analizando canciones: $done de $total'),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                current == null
+                    ? 'Se hace en segundo plano al importar; no hace falta esperar.'
+                    : 'Ahora: ${current.title}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 8),
+              LinearProgressIndicator(value: total == 0 ? 0 : done / total),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
