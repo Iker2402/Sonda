@@ -1,14 +1,15 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 
 import '../../app_state.dart';
+import '../../services/power.dart';
 
 /// Bars that follow the real spectrum of the song that is playing (from the
 /// analysis made at import time). Animates only while something plays and
-/// the widget is on screen.
+/// the widget is on screen, at a low frame rate (see [FramePacer]).
 class SpectrumBars extends StatefulWidget {
   const SpectrumBars({
     super.key,
@@ -39,34 +40,41 @@ class SpectrumBars extends StatefulWidget {
   State<SpectrumBars> createState() => _SpectrumBarsState();
 }
 
-class _SpectrumBarsState extends State<SpectrumBars>
-    with SingleTickerProviderStateMixin {
-  late final Ticker _ticker = createTicker(_tick);
+class _SpectrumBarsState extends State<SpectrumBars> {
+  late final FramePacer _pacer = FramePacer(_tick);
   late final Float32List _target = Float32List(widget.bandCount);
   late final Float32List _shown = Float32List(widget.bandCount);
-  Duration _last = Duration.zero;
   final _repaint = ValueNotifier<int>(0);
+  StreamSubscription<bool>? _playing;
 
   @override
   void initState() {
     super.initState();
-    _ticker.start();
+    _playing = player.playbackState
+        .map((s) => s.playing)
+        .distinct()
+        .listen((_) => _pacer.start());
+    _pacer.start();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // False while another page covers this one.
+    _pacer.enabled = TickerMode.valuesOf(context).enabled;
   }
 
   @override
   void dispose() {
-    _ticker.dispose();
+    _playing?.cancel();
+    _pacer.dispose();
     _repaint.dispose();
     super.dispose();
   }
 
-  void _tick(Duration elapsed) {
-    // ~30 fps is plenty and keeps the GPU/battery cost low.
-    if (elapsed - _last < const Duration(milliseconds: 33)) return;
-    final dt = (elapsed - _last).inMilliseconds / 1000;
-    _last = elapsed;
+  bool _tick(double dt) {
     player.currentBands(_target);
-    var changed = false;
+    var changed = false, resting = true;
     for (var i = 0; i < _shown.length; i++) {
       final t = _target[i];
       final s = _shown[i];
@@ -74,9 +82,12 @@ class _SpectrumBarsState extends State<SpectrumBars>
       final k = t > s ? 1 - exp(-dt * 28) : 1 - exp(-dt * 9);
       final n = s + (t - s) * k;
       if ((n - s).abs() > 0.002) changed = true;
+      if (n > 0.003) resting = false;
       _shown[i] = n;
     }
     if (changed) _repaint.value++;
+    // Paused and the bars have fallen: no more frames until it plays again.
+    return player.playing || !resting;
   }
 
   @override

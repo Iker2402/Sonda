@@ -12,6 +12,9 @@ import androidx.media3.common.C;
 import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.audio.DefaultAudioSink;
+import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.exoplayer.ExoPlaybackException;
 import androidx.media3.exoplayer.LivePlaybackSpeedControl;
 import androidx.media3.exoplayer.LoadControl;
@@ -784,8 +787,18 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
         if (player == null) {
             RenderersFactory renderersFactory = (eventHandler, videoListener, audioListener, textOutput, metadataOutput) -> {
                 // Sonda: if the preferred audio decoder cannot start, try the
-                // next one instead of failing the song.
-                Renderer[] defaultRenderers = new DefaultRenderersFactory(context)
+                // next one instead of failing the song. And Sonda's own sound
+                // chain (equalizer, Realce, 360°, limiter) goes into the sink.
+                Renderer[] defaultRenderers = new DefaultRenderersFactory(context) {
+                        @Override
+                        protected AudioSink buildAudioSink(Context ctx, boolean enableFloatOutput, boolean enableAudioTrackPlaybackParams) {
+                            return new DefaultAudioSink.Builder(ctx)
+                                .setEnableFloatOutput(false)
+                                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                                .setAudioProcessors(new AudioProcessor[] {new SondaAudioProcessor()})
+                                .build();
+                        }
+                    }
                     .setEnableDecoderFallback(true)
                     .createRenderers(eventHandler, videoListener, audioListener, textOutput, metadataOutput);
                 // Sonda: this is a music player. Without a video renderer an

@@ -1,6 +1,8 @@
 package com.iker.sonda
 
 import android.Manifest
+import android.app.ActivityManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -105,6 +107,25 @@ class MainActivity : AudioServiceActivity() {
                     }
                 }
             }
+        // How capable the phone is, for the automatic light mode.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/device")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "info") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                val mem = ActivityManager.MemoryInfo()
+                am.getMemoryInfo(mem)
+                result.success(
+                    mapOf(
+                        "totalMem" to mem.totalMem,
+                        "lowRam" to am.isLowRamDevice,
+                        "cores" to Runtime.getRuntime().availableProcessors(),
+                        "sdk" to Build.VERSION.SDK_INT,
+                    )
+                )
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/downloads")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -156,10 +177,13 @@ class MainActivity : AudioServiceActivity() {
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/pcm")
             .setMethodCallHandler { call, result ->
-                if (call.method != "decode") {
+                if (call.method != "decode" && call.method != "decodeSegment") {
                     result.notImplemented()
                     return@setMethodCallHandler
                 }
+                val segment = call.method == "decodeSegment"
+                val startUs = (call.argument<Number>("startMs")?.toLong() ?: 0L) * 1000
+                val durationUs = (call.argument<Number>("durationMs")?.toLong() ?: 0L) * 1000
                 val input = call.argument<String>("input")
                 val output = call.argument<String>("output")
                 if (input == null || output == null) {
@@ -168,7 +192,11 @@ class MainActivity : AudioServiceActivity() {
                 }
                 executor.execute {
                     try {
-                        val rate = PcmDecoder.decode(input, output)
+                        val rate = if (segment) {
+                            PcmDecoder.decode(input, output, startUs, durationUs, fullRate = true)
+                        } else {
+                            PcmDecoder.decode(input, output)
+                        }
                         mainHandler.post { result.success(rate) }
                     } catch (e: Exception) {
                         mainHandler.post { result.error("decode", e.message, null) }

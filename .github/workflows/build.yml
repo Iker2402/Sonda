@@ -13,6 +13,9 @@ permissions:
 env:
   FLUTTER_VERSION: '3.47.9'
   WHISPER_VERSION: v1.9.5
+  # libmpv completo para Windows (ver packages/media_kit_libs_windows_video).
+  LIBMPV_ARCHIVE: mpv-dev-x86_64-20261018-git-01e2533f31.7z
+  LIBMPV_MD5: 5ca2e48b297f05367eb355ab1e068284
 
 jobs:
   test:
@@ -93,7 +96,41 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      # libmpv completo (con los filtros de audio del sonido 360° y el
+      # Realce). Se baja una vez de SourceForge, con reintentos, y se guarda
+      # en caché; CMake lo encuentra ya descargado y comprueba su MD5.
+      - name: Caché de libmpv
+        id: libmpv-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.LIBMPV_ARCHIVE }}
+          key: libmpv-${{ env.LIBMPV_ARCHIVE }}
+      - name: Descargar libmpv
+        if: steps.libmpv-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $url = "https://sourceforge.net/projects/mpv-player-windows/files/libmpv/$env:LIBMPV_ARCHIVE/download"
+          $ok = $false
+          for ($i = 1; $i -le 6 -and -not $ok; $i++) {
+            curl.exe -fsSL --retry 3 --connect-timeout 30 -o $env:LIBMPV_ARCHIVE $url
+            if ($LASTEXITCODE -eq 0 -and (Get-FileHash $env:LIBMPV_ARCHIVE -Algorithm MD5).Hash -eq $env:LIBMPV_MD5) {
+              $ok = $true
+            } else {
+              Write-Host "Intento $i fallido, reintentando..."
+              Start-Sleep -Seconds (10 * $i)
+            }
+          }
+          if (-not $ok) { Write-Host "::error::No se pudo descargar $env:LIBMPV_ARCHIVE"; exit 1 }
+      - name: Dejar libmpv donde lo busca CMake
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/windows/x64 | Out-Null
+          Copy-Item $env:LIBMPV_ARCHIVE build/windows/x64/
       - run: flutter build windows --release
+      - name: Comprobar que libmpv puede con el sonido 360° y el Realce
+        env:
+          SONDA_LIBMPV: build/windows/x64/runner/Release/libmpv-2.dll
+        run: flutter test test/libmpv_test.dart
       # whisper.cpp (letras automáticas): se compila una vez por versión y se
       # guarda en caché; el exe estático va en la carpeta whisper/ de la app.
       - name: Caché de whisper-cli

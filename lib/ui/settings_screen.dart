@@ -12,6 +12,7 @@ import 'home_screen.dart';
 import 'sync_screen.dart';
 import 'error_details.dart';
 import 'whats_new.dart';
+import '../services/power.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -139,6 +140,7 @@ class SettingsScreen extends StatelessWidget {
               value: settings.animatedBackground,
               onChanged: (v) => settings.animatedBackground = v,
             ),
+            const _LiteModeTile(),
             if (Platform.isWindows)
               SwitchListTile(
                 secondary: const Icon(Icons.graphic_eq_rounded),
@@ -258,6 +260,13 @@ class SettingsScreen extends StatelessWidget {
               subtitle: const Text('Qué ha cambiado en cada versión'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => showWhatsNew(context),
+            ),
+            ListTile(
+              leading: const Icon(Icons.favorite_outline_rounded),
+              title: const Text('Créditos'),
+              subtitle: const Text('Lo que Sonda usa por dentro'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _showCredits(context),
             ),
             if (settings.playbackErrors.isNotEmpty)
               ListTile(
@@ -584,4 +593,97 @@ class _WhisperTiles extends StatelessWidget {
       },
     );
   }
+}
+
+/// Light mode: automatic (by the device's memory), always or never.
+class _LiteModeTile extends StatelessWidget {
+  const _LiteModeTile();
+
+  @override
+  Widget build(BuildContext context) {
+    final power = Power.instance;
+    final mode = settings.liteMode;
+    final auto = power.lowEnd
+        ? 'En automático está activado: este equipo tiene poca memoria'
+        : 'En automático solo se activa en equipos con poca memoria';
+    final device = power.deviceSummary.isEmpty
+        ? ''
+        : ' (${power.deviceSummary})';
+    return ListTile(
+      leading: const Icon(Icons.eco_outlined),
+      title: const Text('Modo ligero'),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Quita el vídeo de fondo y casi todas las animaciones para que '
+              'gaste y caliente lo mínimo. $auto$device.',
+            ),
+            const SizedBox(height: 8),
+            SegmentedButton<String>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: 'auto', label: Text('Automático')),
+                ButtonSegment(value: 'on', label: Text('Siempre')),
+                ButtonSegment(value: 'off', label: Text('Nunca')),
+              ],
+              selected: {mode},
+              onSelectionChanged: (v) => settings.liteMode = v.first,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+void _showCredits(BuildContext context) {
+  Widget item(String title, String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 2),
+        Text(text),
+      ],
+    ),
+  );
+  showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Créditos'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            item(
+              'Sonido 360°',
+              'Medidas de cómo oye una cabeza real: MIT KEMAR, de Bill Gardner '
+                  'y Keith Martin (MIT Media Lab, 1994).',
+            ),
+            item(
+              'Motor de audio y vídeo en PC',
+              'mpv y FFmpeg, software libre (GPL y LGPL).',
+            ),
+            item(
+              'Motor de audio y vídeo en Android',
+              'ExoPlayer (AndroidX Media3), de Google, con licencia Apache 2.0.',
+            ),
+            item('Letras automáticas', 'whisper.cpp (licencia MIT).'),
+            item('Hecho con', 'Flutter.'),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cerrar'),
+        ),
+      ],
+    ),
+  );
 }

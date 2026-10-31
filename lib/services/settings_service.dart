@@ -69,6 +69,11 @@ class SettingsService extends ChangeNotifier {
   bool get animatedBackground => _prefs.getBool('animatedBg') ?? true;
   set animatedBackground(bool v) => _set(() => _prefs.setBool('animatedBg', v));
 
+  /// Light mode: 'auto' (on for phones and PCs with little memory), 'on'
+  /// or 'off'. Removes the background video, blurs and most animation.
+  String get liteMode => _prefs.getString('liteMode') ?? 'auto';
+  set liteMode(String v) => _set(() => _prefs.setString('liteMode', v));
+
   /// Android only: skip silent parts.
   bool get skipSilence => _prefs.getBool('skipSilence') ?? false;
   set skipSilence(bool v) => _set(() => _prefs.setBool('skipSilence', v));
@@ -99,7 +104,7 @@ class SettingsService extends ChangeNotifier {
   bool get eqEnabled => _prefs.getBool('eqOn') ?? false;
   set eqEnabled(bool v) => _set(() => _prefs.setBool('eqOn', v));
 
-  /// Gain in dB of each equalizer band (see EqualizerService.bands).
+  /// Gain in dB of each equalizer band (see SoundService.bands).
   List<double> get eqGains {
     final raw = _prefs.getStringList('eqGains') ?? const [];
     final g = raw.map((e) => double.tryParse(e) ?? 0.0).toList();
@@ -118,6 +123,20 @@ class SettingsService extends ChangeNotifier {
 
   String get eqPreset => _prefs.getString('eqPreset') ?? 'Plano';
   set eqPreset(String v) => _set(() => _prefs.setString('eqPreset', v));
+
+  /// Realce: gives back the top end a compressed file lost (see SoundService).
+  bool get realceOn => _prefs.getBool('realceOn') ?? false;
+  set realceOn(bool v) => _set(() => _prefs.setBool('realceOn', v));
+  double get realceAmount => _prefs.getDouble('realceAmount') ?? 0.6;
+  set realceAmount(double v) =>
+      _set(() => _prefs.setDouble('realceAmount', v.clamp(0.0, 1.0)));
+
+  /// Sonido 360°: virtual speakers around the listener (headphones).
+  bool get spaceOn => _prefs.getBool('spaceOn') ?? false;
+  set spaceOn(bool v) => _set(() => _prefs.setBool('spaceOn', v));
+  double get spaceAmount => _prefs.getDouble('spaceAmount') ?? 0.5;
+  set spaceAmount(double v) =>
+      _set(() => _prefs.setDouble('spaceAmount', v.clamp(0.0, 1.0)));
 
   // ---- Desktop --------------------------------------------------------
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 
 import 'package:file_picker/file_picker.dart';
@@ -9,7 +10,9 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../models/song.dart';
+import 'audio_quality.dart';
 import 'media_processing.dart';
+
 import 'pcm_decoder.dart';
 import 'spectrum.dart';
 import 'video_frames.dart';
@@ -272,7 +275,7 @@ class LibraryService extends ChangeNotifier {
   final ValueNotifier<String?> analysing = ValueNotifier(null);
 
   bool _needsAnalysis(Song s) =>
-      (s.spectrumFile == null || s.loudnessDb == null) &&
+      (s.spectrumFile == null || s.loudnessDb == null || s.cutoffHz == null) &&
       !_analysisFailed.contains(s.id);
 
   /// Songs still waiting to be analysed (spectrum + loudness).
@@ -305,8 +308,44 @@ class LibraryService extends ChangeNotifier {
 
   final Set<String> _analysisFailed = {};
 
-  /// Decodes the song to PCM and stores its spectrum next to the library.
+  /// Spectrum and loudness (for the visuals and "volumen uniforme") and
+  /// the real quality of the file. Only what is still missing is done.
   Future<void> analyzeSong(Song s) async {
+    if (s.spectrumFile == null || s.loudnessDb == null) {
+      await _analyzeSpectrum(s);
+    }
+    if (s.cutoffHz == null) await _checkQuality(s);
+  }
+
+  /// "Calidad real": decodes ~24 s from the middle at the file's own rate
+  /// and finds where its top end was cut (see detectCutoff).
+  Future<void> _checkQuality(Song s) async {
+    final pcm = p.join(tempDir.path, '${s.id}.q.pcm');
+    try {
+      final dur = s.durationMs;
+      final len = dur > 0 ? min(24000, dur) : 24000;
+      final start = dur > len ? ((dur - len) * 0.4).round() : 0;
+      final res = await PcmDecoder.decodeSegment(
+        musicPath(s),
+        pcm,
+        startMs: start,
+        durationMs: len,
+      );
+      final path = res.path;
+      final rate = res.sampleRate;
+      final cut = await Isolate.run(() => detectCutoffInFile(path, rate));
+      s.cutoffHz = cut ?? 0;
+      s.bitrateKbps = declaredKbps(File(musicPath(s)), s.durationMs);
+      _scheduleSave();
+      onSpectrumReady?.call(s);
+      notifyListeners();
+    } finally {
+      _deleteQuietly(pcm);
+    }
+  }
+
+  /// Decodes the song to PCM and stores its spectrum next to the library.
+  Future<void> _analyzeSpectrum(Song s) async {
     final pcm = p.join(tempDir.path, '${s.id}.pcm');
     final out = '${s.id}.spec';
     try {

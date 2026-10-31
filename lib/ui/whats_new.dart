@@ -6,6 +6,15 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.6.0': [
+    'Sonido 360°: sonido envolvente para auriculares, como si la música sonara desde altavoces a tu alrededor en una sala. Está en el botón de sonido del reproductor, con su intensidad.',
+    'Realce: devuelve parte de los agudos que pierden los archivos comprimidos (los mp3 y mp4 sacados de YouTube). Se ajusta solo a lo que le falta a cada canción.',
+    'Calidad real: en «Editar canción» se ve la calidad de verdad de cada archivo, midiendo hasta dónde llegan sus agudos. Avisa de los «320 kbps falsos» y de los FLAC que salen de un mp3.',
+    'El ecualizador, el Realce y el 360° nunca saturan: un limitador evita la distorsión aunque subas mucho las bandas.',
+    'Modo ligero (en Ajustes): sin vídeo de fondo ni casi animaciones, para que gaste y caliente lo mínimo. Se activa solo en móviles y PCs con poca memoria.',
+    'Sonda gasta menos: las animaciones van a un ritmo más bajo y se paran del todo con la música en pausa, la ventana minimizada o la pantalla apagada. Con la pantalla apagada solo trabaja el reproductor.',
+    'PC: nuevo motor de audio y vídeo, más completo, sin procesos internos que no se usaban.',
+  ],
   '1.5.2': [
     'Arreglado: en el móvil, a veces ninguna canción se podía reproducir hasta cerrar la app del todo. El reproductor de música decodificaba también la imagen de los vídeos aunque no se viera; ahora solo el sonido, y gasta menos batería.',
     'Si un reproductor se queda bloqueado, Sonda crea uno nuevo y vuelve a intentarlo sola.',

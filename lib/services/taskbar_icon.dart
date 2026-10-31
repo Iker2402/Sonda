@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../ui/widgets/sonda_logo.dart';
 import 'audio_handler.dart';
+import 'power.dart';
 import 'settings_service.dart';
 
 /// Windows: the window and taskbar icon is drawn here so it can live: the
@@ -42,8 +43,9 @@ class TaskbarIcon {
   Future<void> init() async {
     if (!supported) return;
     await SondaGlyph.ensure();
-    _enabled = settings.animatedTaskbarIcon;
+    _enabled = _wanted;
     settings.addListener(_onSettings);
+    Power.instance.addListener(_onSettings);
     _playingSub = player.playbackState
         .map((s) => s.playing)
         .distinct()
@@ -52,8 +54,11 @@ class TaskbarIcon {
     _wake();
   }
 
+  /// Off in light mode: drawing the icon 8 times a second costs a little.
+  bool get _wanted => settings.animatedTaskbarIcon && !Power.instance.lite;
+
   void _onSettings() {
-    final on = settings.animatedTaskbarIcon;
+    final on = _wanted;
     if (on == _enabled) return;
     _enabled = on;
     if (on) {
@@ -172,6 +177,7 @@ class TaskbarIcon {
     _stop();
     _playingSub?.cancel();
     settings.removeListener(_onSettings);
+    Power.instance.removeListener(_onSettings);
     SongPulse.instance.changes.removeListener(_wake);
   }
 }

@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' as mk;
 
+import 'mpv_tuning.dart';
+
 /// Grabs a handful of still frames (JPEG) spread over a video, to pick a
 /// cover from them.
 ///
@@ -40,6 +42,7 @@ class VideoFrames {
     try {
       // media_kit turns video decoding off unless a VideoController is
       // attached; screenshots need it on.
+      await tuneMpv(p);
       await np.setProperty('vid', 'auto');
       await np.setProperty('aid', 'no');
       await np.setProperty('hr-seek', 'no');

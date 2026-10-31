@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.5.2+10
+version: 1.6.0+11
 
 environment:
   sdk: ^3.13.7
@@ -53,7 +53,10 @@ dependencies:
   desktop_drop: ^0.8.0
   media_kit: ^1.2.6
   media_kit_video: ^2.0.1
-  media_kit_libs_windows_video: ^1.0.11
+  # Patched copy (Windows: the full libmpv, with the ffmpeg audio filters
+  # the 360° sound and Realce need). See its SONDA.md.
+  media_kit_libs_windows_video:
+    path: packages/media_kit_libs_windows_video
   video_player: ^2.14.1
   hotkey_manager: ^0.1.8
   tray_manager: ^0.3.2
@@ -89,6 +92,7 @@ flutter:
   assets:
     - assets/icon/tray.ico
     - assets/icon/tray.png
+    - assets/sound/
 
   fonts:
     - family: SondaLogo

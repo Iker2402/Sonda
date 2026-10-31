@@ -6,6 +6,8 @@ import 'package:media_kit/media_kit.dart' as mk;
 import 'package:media_kit_video/media_kit_video.dart' as mkv;
 import 'package:video_player/video_player.dart';
 
+import 'mpv_tuning.dart';
+
 /// Small abstraction over the two video engines the app ships:
 ///  - Android/iOS: `video_player` (ExoPlayer), light and battery friendly.
 ///  - Windows/Linux: media_kit (libmpv), already present for audio.
@@ -174,6 +176,7 @@ class _MpvBackend extends VideoBackend {
   }) async {
     // The controller must exist before open(): it enables video decoding.
     _vc;
+    await tuneMpv(_p, decorativeVideo: silent);
     if (silent) {
       // The preview needs no audio track: nothing to decode or output.
       final np = _p.platform;

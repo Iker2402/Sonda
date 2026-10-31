@@ -4,9 +4,9 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 
 import '../../app_state.dart';
+import '../../services/power.dart';
 
 /// The letter of the Sonda mark, rendered once to a bitmap. The bitmap clips
 /// the bars to the letter (text with blend modes is unreliable on some GPUs)
@@ -361,13 +361,12 @@ class SondaLogo extends StatefulWidget {
   State<SondaLogo> createState() => _SondaLogoState();
 }
 
-class _SondaLogoState extends State<SondaLogo>
-    with SingleTickerProviderStateMixin {
-  late final Ticker _ticker = createTicker(_tick);
+class _SondaLogoState extends State<SondaLogo> {
+  late final FramePacer _pacer = FramePacer(_tick);
   late final LogoMeter _meter = LogoMeter(sondaBarsFor(widget.size));
   final _repaint = ValueNotifier<int>(0);
+  final _clock = Stopwatch()..start();
   StreamSubscription<bool>? _playing;
-  Duration? _last;
   double _fill = 0;
 
   @override
@@ -384,31 +383,28 @@ class _SondaLogoState extends State<SondaLogo>
     _wake();
   }
 
-  void _wake() {
-    if (!mounted || _ticker.isActive) return;
-    _last = null;
-    _ticker.start();
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _pacer.enabled = TickerMode.valuesOf(context).enabled;
   }
 
-  void _tick(Duration elapsed) {
-    final last = _last;
-    // ~30 fps is plenty for a small logo.
-    if (last != null && elapsed - last < const Duration(milliseconds: 33)) {
-      return;
-    }
-    final dt = last == null ? 0.033 : (elapsed - last).inMicroseconds / 1e6;
-    _last = elapsed;
-    final moving = _meter.step(dt, elapsed.inMicroseconds / 1e6);
+  void _wake() {
+    if (mounted) _pacer.start();
+  }
+
+  bool _tick(double dt) {
+    final moving = _meter.step(dt, _clock.elapsedMicroseconds / 1e6);
     _fill = SongPulse.instance.fill;
     _repaint.value++;
-    if (!moving && _fill == 0 && !player.playing) _ticker.stop();
+    return moving || _fill != 0 || player.playing;
   }
 
   @override
   void dispose() {
     _playing?.cancel();
     SongPulse.instance.changes.removeListener(_wake);
-    _ticker.dispose();
+    _pacer.dispose();
     _repaint.dispose();
     super.dispose();
   }

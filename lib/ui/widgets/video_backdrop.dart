@@ -1,10 +1,10 @@
-import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import '../../app_state.dart';
 import '../../models/song.dart';
+import '../../services/power.dart';
 import 'now_playing_video.dart';
 
 /// Knows whether a full page (Now Playing, an editor...) covers the main
@@ -53,46 +53,13 @@ final coverWatcher = CoverWatcher();
 /// app's background colour so everything on top stays readable.
 ///
 /// Only decodes while it can be seen: not in Ajustes, not under another
-/// page, not with the app in the background, and not with "Fondo animado"
-/// switched off.
-class VideoBackdrop extends StatefulWidget {
+/// page, not with the app in the background or minimised, and not with
+/// "Fondos animados" switched off or in light mode.
+class VideoBackdrop extends StatelessWidget {
   const VideoBackdrop({super.key, required this.active});
 
   /// False on screens that should stay plain (Ajustes).
   final bool active;
-
-  @override
-  State<VideoBackdrop> createState() => _VideoBackdropState();
-}
-
-class _VideoBackdropState extends State<VideoBackdrop>
-    with WidgetsBindingObserver {
-  // Android can start the app in the background (e.g. after a restart, to
-  // offer "resume music"): no video until someone actually sees the app.
-  bool _foreground =
-      !Platform.isAndroid || _isVisible(WidgetsBinding.instance.lifecycleState);
-
-  static bool _isVisible(AppLifecycleState? s) =>
-      s == AppLifecycleState.resumed || s == AppLifecycleState.inactive;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    // "inactive" is a PC window without focus: it is still on screen.
-    final fg = _isVisible(state);
-    if (fg != _foreground) setState(() => _foreground = fg);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -101,14 +68,17 @@ class _VideoBackdropState extends State<VideoBackdrop>
         settings,
         coverWatcher,
         player.currentSong,
+        Power.instance,
       ]),
       builder: (context, _) {
         final current = player.currentSong.value;
         final video = current != null && current.isVideo ? current : null;
+        final power = Power.instance;
         final show =
             video != null &&
-            widget.active &&
-            _foreground &&
+            active &&
+            power.visible &&
+            !power.lite &&
             !coverWatcher.covered &&
             settings.animatedBackground;
         return AnimatedSwitcher(

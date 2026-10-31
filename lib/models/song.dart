@@ -93,6 +93,13 @@ class Song {
   /// song has been analysed. -100 means silent.
   double? loudnessDb;
 
+  /// Highest frequency the file really carries ("calidad real", see
+  /// detectCutoff). `null` until checked, 0 when it could not be measured.
+  int? cutoffHz;
+
+  /// Bitrate the file claims, in kbps (audio files only).
+  int? bitrateKbps;
+
   bool get isVideo =>
       videoExtensions.contains(p.extension(fileName).toLowerCase());
 
@@ -167,6 +174,8 @@ class Song {
     'genre': genre,
     'spectrumFile': spectrumFile,
     'loudnessDb': loudnessDb,
+    'cutoffHz': cutoffHz,
+    'bitrateKbps': bitrateKbps,
   };
 
   factory Song.fromJson(Map<String, dynamic> j) =>
@@ -194,7 +203,9 @@ class Song {
           genre: j['genre'] as String?,
         )
         ..spectrumFile = j['spectrumFile'] as String?
-        ..loudnessDb = (j['loudnessDb'] as num?)?.toDouble();
+        ..loudnessDb = (j['loudnessDb'] as num?)?.toDouble()
+        ..cutoffHz = j['cutoffHz'] as int?
+        ..bitrateKbps = j['bitrateKbps'] as int?;
 }
 
 class Playlist {

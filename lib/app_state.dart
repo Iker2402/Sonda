@@ -2,7 +2,7 @@ import 'services/audio_handler.dart';
 import 'services/backup_service.dart';
 import 'services/desktop_integration.dart';
 import 'services/downloads_watcher.dart';
-import 'services/equalizer_service.dart';
+import 'services/sound_service.dart';
 import 'services/library_service.dart';
 import 'services/settings_service.dart';
 import 'services/sync_service.dart';
@@ -11,7 +11,7 @@ import 'services/whisper_service.dart';
 /// App-wide singletons, created once in main().
 late final SettingsService settings;
 late final LibraryService library;
-late final EqualizerService equalizer;
+late final SoundService sound;
 late final BackupService backup;
 late final DownloadsWatcher downloads;
 late final SyncService sync;

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../models/song.dart';
+import '../services/audio_quality.dart';
 import 'lyrics_editor.dart';
 import 'theme.dart';
 import 'widgets/cover_art.dart';
@@ -344,6 +345,8 @@ class _SongEditorState extends State<SongEditor> {
                       if (mounted) setState(() {});
                     },
                   ),
+                  const SizedBox(height: 20),
+                  _QualityCard(song: song),
                   const SizedBox(height: 16),
                   Text(
                     '${song.extensionLabel}${song.isVideo ? ' (vídeo, se reproduce el audio)' : ''}'
@@ -357,6 +360,85 @@ class _SongEditorState extends State<SongEditor> {
             );
           },
         ),
+      ),
+    );
+  }
+}
+
+/// "Calidad real" of the file (see audio_quality.dart).
+class _QualityCard extends StatelessWidget {
+  const _QualityCard({required this.song});
+  final Song song;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final r = describeQuality(song);
+    if (r == null) {
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.graphic_eq_rounded),
+        title: const Text('Calidad real'),
+        subtitle: const Text('Se medirá en cuanto Sonda analice la canción.'),
+      );
+    }
+    final color = r.fake
+        ? scheme.error
+        : r.stars >= 4
+        ? Colors.green.shade400
+        : r.stars == 3
+        ? Colors.amber.shade600
+        : Colors.deepOrange.shade400;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            r.fake ? Icons.report_rounded : Icons.graphic_eq_rounded,
+            color: color,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        r.title,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    for (var i = 0; i < 5; i++)
+                      Container(
+                        width: 6,
+                        height: 6 + i * 2.5,
+                        margin: const EdgeInsets.only(left: 2),
+                        decoration: BoxDecoration(
+                          color: i < r.stars
+                              ? color
+                              : scheme.onSurface.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(r.detail, style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

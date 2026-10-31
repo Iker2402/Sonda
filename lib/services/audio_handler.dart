@@ -9,8 +9,9 @@ import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../models/song.dart';
-import 'equalizer_service.dart';
+import 'sound_service.dart';
 import 'library_service.dart';
+import 'power.dart';
 import 'settings_service.dart';
 import 'spectrum.dart';
 
@@ -21,7 +22,7 @@ import 'spectrum.dart';
 /// lock-screen state. audio_service keeps the process alive in the background
 /// with a foreground service on Android.
 class MusicHandler extends BaseAudioHandler with SeekHandler {
-  MusicHandler(this.library, this.settings, this.equalizer) {
+  MusicHandler(this.library, this.settings, this.sound) {
     for (var i = 0; i < _players.length; i++) {
       _listen(i);
     }
@@ -30,28 +31,26 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
       if (currentSong.value?.id == s.id) {
         _loadSpectrum(s);
         _applyVolumeNow(); // loudness is known now
+        sound.setCurrentSong(s); // and where the file was cut (Realce)
       }
     };
+    currentSong.addListener(() => sound.setCurrentSong(currentSong.value));
     library.onCoverChanged = (s) {
       if (currentSong.value?.id == s.id) refreshCurrent();
     };
     settings.addListener(_applySettings);
     _applySettings();
+    Power.instance.addListener(_wakeTicker);
     _initSession();
   }
 
   final LibraryService library;
   final SettingsService settings;
-  final EqualizerService equalizer;
+  final SoundService sound;
 
-  late final List<AudioPipeline?> _pipelines = [
-    equalizer.pipelineForNewPlayer(),
-    equalizer.pipelineForNewPlayer(),
-  ];
-  late final List<AudioPlayer> _players = [
-    AudioPlayer(audioPipeline: _pipelines[0]),
-    AudioPlayer(audioPipeline: _pipelines[1]),
-  ];
+  // The sound chain (equalizer, Realce, 360°) is inside each native player
+  // (see SoundService), so the players need nothing special here.
+  late final List<AudioPlayer> _players = [AudioPlayer(), AudioPlayer()];
   final List<List<StreamSubscription<dynamic>>> _subs = [[], []];
   int _active = 0;
   AudioPlayer get _player => _players[_active];
@@ -185,17 +184,35 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
   double get speed => _player.speed;
 
   /// Position updates (4 per second) that follow whichever player is active.
-  /// Shared by all widgets and paused when nothing on screen listens, so it
-  /// costs nothing with the screen off.
+  /// Shared by all widgets and paused when nothing listens. It only ticks
+  /// while music plays and the app is on screen: paused, minimised or with
+  /// the screen off it waits without waking the processor, and it sends
+  /// one update when something changes (seek, play, another song).
   late final Stream<Duration> positionTicker = _tick().asBroadcastStream(
     onListen: (sub) => sub.resume(),
     onCancel: (sub) => sub.pause(),
   );
 
+  Completer<void>? _tickerWake;
+
+  void _wakeTicker() {
+    final c = _tickerWake;
+    _tickerWake = null;
+    if (c != null && !c.isCompleted) c.complete();
+  }
+
   Stream<Duration> _tick() async* {
     while (true) {
       yield _player.position;
-      await Future<void>.delayed(const Duration(milliseconds: 250));
+      final wake = (_tickerWake ??= Completer<void>()).future;
+      if (_player.playing && Power.instance.visible) {
+        await Future.any([
+          wake,
+          Future<void>.delayed(const Duration(milliseconds: 250)),
+        ]);
+      } else {
+        await wake;
+      }
     }
   }
 
@@ -213,6 +230,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
   }
 
   void _applySettings() {
+    _scheduleCrossfade();
     if (!kIsWeb && Platform.isAndroid) {
       for (final p in _players) {
         p.setSkipSilenceEnabled(settings.skipSilence).catchError((_) {});
@@ -228,14 +246,20 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     _subs[i] = [
       p.playbackEventStream.listen(
         (_) {
-          if (current()) _broadcast();
+          if (!current()) return;
+          _broadcast();
+          _wakeTicker();
+          _scheduleCrossfade();
         },
         onError: (Object e, StackTrace st) {
           if (current()) _handleError(e, startAt: p.position);
         },
       ),
       p.playingStream.listen((_) {
-        if (current()) _broadcast();
+        if (!current()) return;
+        _broadcast();
+        _wakeTicker();
+        _scheduleCrossfade();
       }),
       p.processingStateStream.listen((state) {
         if (!current()) return;
@@ -248,11 +272,9 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
           _onCompleted();
         }
       }),
-      p.positionStream.listen((pos) {
-        if (current()) _maybeStartCrossfade(pos);
-      }),
       p.durationStream.listen((d) {
         if (!current() || d == null) return;
+        _scheduleCrossfade();
         final s = currentSong.value;
         if (s != null) {
           library.setDuration(s, d);
@@ -277,9 +299,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
       for (final sub in _subs[i]) {
         unawaited(sub.cancel());
       }
-      equalizer.releasePipeline(_pipelines[i]);
-      _pipelines[i] = equalizer.pipelineForNewPlayer();
-      _players[i] = AudioPlayer(audioPipeline: _pipelines[i]);
+      _players[i] = AudioPlayer();
       _listen(i);
     }
     _applySettings();
@@ -507,6 +527,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
       await p.setSpeed(speed);
     }
     _broadcast();
+    _scheduleCrossfade();
   }
 
   @override
@@ -584,6 +605,33 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     }
   }
 
+  /// One timer for the moment the crossfade has to start, instead of
+  /// checking the position several times a second for the whole song.
+  /// Rescheduled on every play, pause, seek, song or speed change.
+  Timer? _crossfadeTimer;
+
+  void _scheduleCrossfade() {
+    _crossfadeTimer?.cancel();
+    _crossfadeTimer = null;
+    if (_fading || !_player.playing) return;
+    final cf = settings.crossfadeSeconds;
+    final d = _player.duration;
+    if (cf <= 0 || d == null || d.inMilliseconds < cf * 3000) return;
+    final untilFade = d - _player.position - _ms(cf * 1000);
+    final speed = _player.speed <= 0 ? 1.0 : _player.speed;
+    _crossfadeTimer = Timer(
+      untilFade <= Duration.zero
+          ? Duration.zero
+          : _ms(untilFade.inMilliseconds / speed),
+      () {
+        _crossfadeTimer = null;
+        _maybeStartCrossfade(_player.position);
+      },
+    );
+  }
+
+  static Duration _ms(num ms) => Duration(milliseconds: ms.round());
+
   void _maybeStartCrossfade(Duration pos) {
     if (_fading || !_player.playing) return;
     final cf = settings.crossfadeSeconds;
@@ -591,7 +639,11 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     final d = _player.duration;
     if (d == null || d.inMilliseconds < cf * 3000) return; // too short to fade
     final remaining = d - pos;
-    if (remaining > Duration(milliseconds: (cf * 1000).round())) return;
+    // The timer fired a little early (or the position lags): try again.
+    if (remaining > _ms(cf * 1000 + 40)) {
+      _scheduleCrossfade();
+      return;
+    }
     if (sleepAtEndOfSong) return; // let it end and stop
     final next = _nextIndex(auto: true);
     if (next == null) return;
@@ -652,6 +704,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
       from.stop();
     }
     _player.setVolume(_gainFor(currentSong.value));
+    _scheduleCrossfade();
   }
 
   void _onCompleted() {
@@ -673,6 +726,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
 
   void _onTrackChanged(Song song, {bool countPlay = true}) {
     currentSong.value = song;
+    _wakeTicker();
     spectrum.value = _spectrumCache[song.id];
     _loadSpectrum(song);
     if (countPlay) library.markPlayed(song);
@@ -735,8 +789,11 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     debugPrint('Playback error: $e');
     _recordError(s, e);
 
+    // PC: a song that fails with Realce or the 360° on gets them switched
+    // off (for this session) and is tried again.
+    final effectsOff = sound.playbackFailed();
     // First failure of this song: make fresh players and try once more.
-    if (s != null && _retriedSongId != s.id && idx >= 0) {
+    if (s != null && (effectsOff || _retriedSongId != s.id) && idx >= 0) {
       _retriedSongId = s.id;
       Future<void>(() async {
         await _recreatePlayers();

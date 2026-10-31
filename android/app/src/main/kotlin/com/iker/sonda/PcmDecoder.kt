@@ -16,7 +16,19 @@ import java.nio.ByteOrder
  * Returns the sample rate of the written data.
  */
 object PcmDecoder {
-    fun decode(input: String, output: String): Int {
+    /**
+     * [startUs]/[durationUs] limit the decoding to one part of the file
+     * (durationUs <= 0: to the end). [fullRate] keeps the file's own sample
+     * rate (the quality check needs the top octave); otherwise rates of
+     * 32 kHz and more are halved, plenty for the visualiser.
+     */
+    fun decode(
+        input: String,
+        output: String,
+        startUs: Long = 0,
+        durationUs: Long = 0,
+        fullRate: Boolean = false,
+    ): Int {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -36,12 +48,14 @@ object PcmDecoder {
                 throw IllegalArgumentException("no audio track")
             }
             extractor.selectTrack(trackIndex)
+            if (startUs > 0) extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            val endUs = if (durationUs > 0) startUs + durationUs else -1L
             val mime = format.getString(MediaFormat.KEY_MIME)!!
             val c = MediaCodec.createDecoderByType(mime)
             codec = c
             c.configure(format, null, null, 0)
             c.start()
-            return decodeWith(extractor, c, format, output)
+            return decodeWith(extractor, c, format, output, endUs, fullRate)
         } finally {
             // Always give the decoder back: decoders are shared by the whole
             // phone, and one left open can stop the music player from
@@ -68,13 +82,15 @@ object PcmDecoder {
         codec: MediaCodec,
         format: MediaFormat,
         output: String,
+        endUs: Long,
+        fullRate: Boolean,
     ): Int {
 
         var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
         var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
         var pcmFloat = false
         // Halve rates >= 32 kHz: plenty for a visualiser and half the file.
-        var decimate = sampleRate >= 32000
+        var decimate = !fullRate && sampleRate >= 32000
         val out = BufferedOutputStream(FileOutputStream(File(output)), 1 shl 16)
         val info = MediaCodec.BufferInfo()
         var inputDone = false
@@ -107,7 +123,7 @@ object PcmDecoder {
                     if (inIndex >= 0) {
                         val buf = codec.getInputBuffer(inIndex)!!
                         val n = extractor.readSampleData(buf, 0)
-                        if (n < 0) {
+                        if (n < 0 || (endUs > 0 && extractor.sampleTime > endUs)) {
                             codec.queueInputBuffer(inIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             inputDone = true
                         } else {
@@ -122,7 +138,7 @@ object PcmDecoder {
                         val f = codec.outputFormat
                         sampleRate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                         channels = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                        decimate = sampleRate >= 32000
+                        decimate = !fullRate && sampleRate >= 32000
                         pcmFloat = f.containsKey(MediaFormat.KEY_PCM_ENCODING) &&
                             f.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
                     }

@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../models/song.dart';
+import '../services/power.dart';
 import 'lyrics_view.dart';
 import 'player_sheets.dart';
 import 'song_editor.dart';
@@ -235,12 +237,10 @@ class _Backdrop extends StatefulWidget {
   State<_Backdrop> createState() => _BackdropState();
 }
 
-class _BackdropState extends State<_Backdrop>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 24),
-  );
+class _BackdropState extends State<_Backdrop> {
+  static const _cycleSeconds = 24.0;
+  late final FramePacer _pacer = FramePacer(_tick);
+  final _t = ValueNotifier<double>(0);
 
   StreamSubscription<PlaybackState>? _sub;
 
@@ -249,6 +249,13 @@ class _BackdropState extends State<_Backdrop>
     super.initState();
     _sub = player.playbackState.listen(_sync);
     settings.addListener(_syncSettings);
+    Power.instance.addListener(_syncSettings);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _pacer.enabled = TickerMode.valuesOf(context).enabled;
   }
 
   void _syncSettings() => _sync(player.playbackState.value);
@@ -256,38 +263,42 @@ class _BackdropState extends State<_Backdrop>
   void _sync(PlaybackState s) {
     if (!mounted) return;
     // Only animate while music plays and the option is on: saves battery.
-    final animate = settings.animatedBackground && s.playing;
-    if (animate && !_c.isAnimating) {
-      _c.repeat();
-    } else if (!animate && _c.isAnimating) {
-      _c.stop();
-    }
+    // The light mode leaves the colours still.
+    final animate =
+        settings.animatedBackground && !Power.instance.lite && s.playing;
+    animate ? _pacer.start() : _pacer.stop();
+  }
+
+  bool _tick(double dt) {
+    _t.value = (_t.value + dt / _cycleSeconds) % 1.0;
+    return true;
   }
 
   @override
   void dispose() {
     _sub?.cancel();
     settings.removeListener(_syncSettings);
-    _c.dispose();
+    Power.instance.removeListener(_syncSettings);
+    _pacer.dispose();
+    _t.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: _c,
-        builder: (context, _) =>
-            CustomPaint(painter: _BlobPainter(widget.scheme, _c.value)),
+      child: CustomPaint(
+        painter: _BlobPainter(widget.scheme, _t),
+        child: const SizedBox.expand(),
       ),
     );
   }
 }
 
 class _BlobPainter extends CustomPainter {
-  _BlobPainter(this.scheme, this.t);
+  _BlobPainter(this.scheme, this.time) : super(repaint: time);
   final ColorScheme scheme;
-  final double t;
+  final ValueListenable<double> time;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -307,7 +318,7 @@ class _BlobPainter extends CustomPainter {
       ).createShader(Offset.zero & size);
     canvas.drawRect(Offset.zero & size, bg);
 
-    final a = t * 2 * pi;
+    final a = time.value * 2 * pi;
     final blobs = [
       (scheme.primary, Offset(0.2 + 0.12 * sin(a), 0.18 + 0.08 * cos(a)), 0.55),
       (
@@ -333,7 +344,8 @@ class _BlobPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_BlobPainter old) => old.t != t || old.scheme != scheme;
+  bool shouldRepaint(_BlobPainter old) =>
+      old.time != time || old.scheme != scheme;
 }
 
 class _TopBar extends StatelessWidget {

@@ -10,8 +10,10 @@ import 'services/audio_handler.dart';
 import 'services/backup_service.dart';
 import 'services/desktop_integration.dart';
 import 'services/downloads_watcher.dart';
-import 'services/equalizer_service.dart';
+import 'services/sound_service.dart';
 import 'services/library_service.dart';
+import 'services/mpv_tuning.dart';
+import 'services/power.dart';
 import 'services/settings_service.dart';
 import 'services/sync_service.dart';
 import 'services/whisper_service.dart';
@@ -29,18 +31,24 @@ Future<void> main(List<String> args) async {
   await DesktopIntegration.prepare();
   settings = SettingsService();
   await settings.load();
+  await Power.instance.init(settings);
   library = LibraryService(settings);
   await library.load();
-  equalizer = EqualizerService(settings);
+  sound = SoundService(settings);
   backup = BackupService(library);
   downloads = DownloadsWatcher(library, settings);
   sync = SyncService(library, backup);
   whisper = WhisperService(library, settings);
-  // Desktop: every libmpv player gets the equalizer filters.
-  JustAudioMediaKit.onPlayerCreated = equalizer.attachMpv;
+  // Desktop: every libmpv player gets the sound chain (equalizer, Realce,
+  // 360°). Android: the chain inside the players gets its settings.
+  JustAudioMediaKit.onPlayerCreated = (p) {
+    unawaited(tuneMpv(p));
+    sound.attachMpv(p);
+  };
+  unawaited(sound.init());
 
   player = await AudioService.init(
-    builder: () => MusicHandler(library, settings, equalizer),
+    builder: () => MusicHandler(library, settings, sound),
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'com.iker.sonda.playback',
       androidNotificationChannelName: 'Reproducción',

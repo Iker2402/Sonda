@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
-import '../services/equalizer_service.dart';
+import '../services/sound_service.dart';
 import '../models/song.dart';
 import 'widgets/cover_art.dart';
 
@@ -262,7 +262,7 @@ Future<void> showSoundSheet(BuildContext context) {
         listenable: Listenable.merge([
           settings,
           player.currentSong,
-          equalizer,
+          sound,
           library,
         ]),
         builder: (ctx, _) => SoundPanel(scrollController: scroll),
@@ -271,7 +271,7 @@ Future<void> showSoundSheet(BuildContext context) {
   );
 }
 
-/// Volume, automatic levelling and equalizer. Used by the player sheet and
+/// Volume, automatic levelling and sound. Used by the player sheet and
 /// by the settings screen.
 class SoundPanel extends StatelessWidget {
   const SoundPanel({super.key, this.scrollController});
@@ -284,7 +284,7 @@ class SoundPanel extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final hint = TextStyle(fontSize: 12, color: scheme.onSurfaceVariant);
     final norm = player.normalizationDb(song);
-    final gains = equalizer.gains;
+    final gains = sound.gains;
     return ListView(
       controller: scrollController,
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
@@ -361,6 +361,8 @@ class SoundPanel extends StatelessWidget {
           ),
         ),
         const Divider(height: 24),
+        ..._effects(context, song, hint),
+        const Divider(height: 24),
         Row(
           children: [
             const Expanded(
@@ -369,7 +371,7 @@ class SoundPanel extends StatelessWidget {
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
               ),
             ),
-            Switch(value: equalizer.enabled, onChanged: equalizer.setEnabled),
+            Switch(value: sound.enabled, onChanged: sound.setEnabled),
           ],
         ),
         const SizedBox(height: 6),
@@ -377,22 +379,22 @@ class SoundPanel extends StatelessWidget {
           spacing: 6,
           runSpacing: -6,
           children: [
-            for (final name in EqualizerService.presets.keys)
+            for (final name in SoundService.presets.keys)
               ChoiceChip(
                 label: Text(name),
-                selected: equalizer.enabled && equalizer.preset == name,
-                onSelected: (_) => equalizer.applyPreset(name),
+                selected: sound.enabled && sound.preset == name,
+                onSelected: (_) => sound.applyPreset(name),
               ),
           ],
         ),
         const SizedBox(height: 10),
         Opacity(
-          opacity: equalizer.enabled ? 1 : 0.45,
+          opacity: sound.enabled ? 1 : 0.45,
           child: SizedBox(
             height: 190,
             child: Row(
               children: [
-                for (var i = 0; i < EqualizerService.bands.length; i++)
+                for (var i = 0; i < SoundService.bands.length; i++)
                   Expanded(
                     child: Column(
                       children: [
@@ -405,15 +407,15 @@ class SoundPanel extends StatelessWidget {
                             quarterTurns: -1,
                             child: Slider(
                               value: gains[i],
-                              min: EqualizerService.minDb,
-                              max: EqualizerService.maxDb,
+                              min: SoundService.minDb,
+                              max: SoundService.maxDb,
                               divisions: 24,
-                              onChanged: (v) => equalizer.setGain(i, v),
+                              onChanged: (v) => sound.setGain(i, v),
                             ),
                           ),
                         ),
                         Text(
-                          EqualizerService.labels[i],
+                          SoundService.labels[i],
                           style: const TextStyle(fontSize: 12),
                         ),
                       ],
@@ -424,10 +426,110 @@ class SoundPanel extends StatelessWidget {
           ),
         ),
         Text(
-          'Graves a la izquierda, agudos a la derecha. En Android usa el ecualizador del sistema; en PC, filtros propios.',
+          'Graves a la izquierda, agudos a la derecha. Son los mismos filtros en '
+          'el móvil y en el PC, y un limitador evita que el sonido sature.',
           style: hint,
         ),
       ],
+    );
+  }
+
+  /// Sonido 360° and Realce.
+  List<Widget> _effects(BuildContext context, Song? song, TextStyle hint) {
+    final available = sound.effectsAvailable != false && !sound.effectsBlocked;
+    final why = sound.effectsBlocked
+        ? 'Se ha apagado porque una canción falló con él. Vuelve a funcionar al abrir Sonda de nuevo.'
+        : 'Este PC no tiene los filtros de sonido necesarios.';
+    final cut = song?.cutoffHz;
+    final String realceNote;
+    if (song == null) {
+      realceNote = '';
+    } else if (cut == null) {
+      realceNote = ' Esta canción aún se está analizando.';
+    } else if (cut <= 0 || cut >= SoundService.fullBandHz) {
+      realceNote = ' Esta canción no está recortada: no le hace falta.';
+    } else {
+      realceNote =
+          ' Esta canción se corta a ${(cut / 1000).toStringAsFixed(1).replaceAll('.', ',')} kHz: '
+          'el Realce rellena lo que falta por encima.';
+    }
+    return [
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        secondary: const Icon(Icons.surround_sound_rounded),
+        value: sound.spaceOn && available,
+        onChanged: available ? sound.setSpace : null,
+        title: const Text('Sonido 360°'),
+        subtitle: Text(
+          available
+              ? 'El sonido sale de tu cabeza y te rodea: altavoces virtuales '
+                    'delante, a los lados y detrás, en una sala, con medidas '
+                    'reales de un oído (HRTF). Pensado para auriculares.'
+              : why,
+        ),
+      ),
+      if (sound.spaceOn && available)
+        _AmountSlider(
+          value: sound.spaceAmount,
+          left: 'Cercano',
+          right: 'Envolvente',
+          onChanged: sound.setSpaceAmount,
+        ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        secondary: const Icon(Icons.auto_awesome_rounded),
+        value: sound.realceOn && available,
+        onChanged: available ? sound.setRealce : null,
+        title: const Text('Realce'),
+        subtitle: Text(
+          available
+              ? 'Devuelve los agudos que el archivo perdió al comprimirse '
+                    '(el «aire» de voces y platillos), sin tocar lo que ya '
+                    'estaba bien.$realceNote'
+              : why,
+        ),
+      ),
+      if (sound.realceOn && available)
+        _AmountSlider(
+          value: sound.realceAmount,
+          left: 'Suave',
+          right: 'Intenso',
+          onChanged: sound.setRealceAmount,
+        ),
+    ];
+  }
+}
+
+class _AmountSlider extends StatelessWidget {
+  const _AmountSlider({
+    required this.value,
+    required this.left,
+    required this.right,
+    required this.onChanged,
+  });
+
+  final double value;
+  final String left;
+  final String right;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(
+      fontSize: 12,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(left: 40),
+      child: Row(
+        children: [
+          Text(left, style: style),
+          Expanded(
+            child: Slider(value: value, divisions: 20, onChanged: onChanged),
+          ),
+          Text(right, style: style),
+        ],
+      ),
     );
   }
 }
