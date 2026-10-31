@@ -139,13 +139,20 @@ class _BarsPainter extends CustomPainter {
           ? 0.0
           : (size.height - h) / 2;
       final r = Rect.fromLTWH(x, top, barW, h);
-      if (rounded) {
+      if (!rounded) {
+        canvas.drawRect(r, paint);
+      } else if (alignment.y > 0) {
+        // Standing on the floor: flat base, rounded top only.
+        final radius = Radius.circular(barW / 2);
+        canvas.drawRRect(
+          RRect.fromRectAndCorners(r, topLeft: radius, topRight: radius),
+          paint,
+        );
+      } else {
         canvas.drawRRect(
           RRect.fromRectAndRadius(r, Radius.circular(barW / 2)),
           paint,
         );
-      } else {
-        canvas.drawRect(r, paint);
       }
     }
   }

@@ -102,24 +102,24 @@ class _NowPlayingVideoState extends State<NowPlayingVideo> {
     return GestureDetector(
       onTap: () => openVideo(context, widget.song),
       child: ShaderMask(
-        // Fade the left edge.
+        // Very subtle fade, only on the last few pixels of the left edge.
         shaderCallback: (r) => const LinearGradient(
-          colors: [Colors.transparent, Colors.black, Colors.black],
-          stops: [0, 0.5, 1],
+          colors: [Color(0x66000000), Colors.black, Colors.black],
+          stops: [0, 0.08, 1],
         ).createShader(r),
         blendMode: BlendMode.dstIn,
         child: ShaderMask(
-          // Fade the top and bottom edges.
+          // Same for the top and bottom edges.
           shaderCallback: (r) => const LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              Colors.transparent,
+              Color(0x80000000),
               Colors.black,
               Colors.black,
-              Colors.transparent,
+              Color(0x80000000),
             ],
-            stops: [0, 0.2, 0.8, 1],
+            stops: [0, 0.06, 0.94, 1],
           ).createShader(r),
           blendMode: BlendMode.dstIn,
           child: b.buildView(fit: BoxFit.cover),

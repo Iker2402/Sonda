@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
@@ -244,18 +246,30 @@ class _ContinueRow extends StatelessWidget {
         builder: (context, current, _) {
           final video = current != null && current.isVideo ? current : null;
           final width = MediaQuery.sizeOf(context).width;
-          // Phones: keep it narrow so it does not sit on top of the covers.
+          final wide = width >= 900;
+          // On a PC the row grows so the video is a proper 16:9 picture;
+          // on phones it stays narrow so it does not sit on the covers.
+          final rowHeight = video != null && wide ? 300.0 : 196.0;
           final videoWidth = video == null
               ? 0.0
-              : (width * (width < 600 ? 0.33 : 0.32)).clamp(120.0, 360.0);
+              : wide
+              ? min(rowHeight * 16 / 9, width * 0.48)
+              : (width * 0.36).clamp(120.0, 360.0);
           return SizedBox(
-            height: 196,
+            height: rowHeight,
             child: Stack(
               children: [
-                _Carousel(
-                  songs: songs,
-                  // Leave room so the last cover is not hidden under the video.
-                  endPadding: videoWidth > 0 ? videoWidth * 0.9 : 16,
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: (rowHeight - 196) / 2,
+                  height: 196,
+                  child: _Carousel(
+                    songs: songs,
+                    // Leave room so the last cover can scroll out from under
+                    // the video.
+                    endPadding: videoWidth > 0 ? videoWidth + 16 : 16,
+                  ),
                 ),
                 if (video != null)
                   Positioned(
