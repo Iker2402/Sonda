@@ -1,0 +1,84 @@
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/song.dart';
+
+enum SortMode { recientes, titulo, artista, masEscuchadas }
+
+extension SortModeLabel on SortMode {
+  String get label => switch (this) {
+    SortMode.recientes => 'Añadidas recientemente',
+    SortMode.titulo => 'Título',
+    SortMode.artista => 'Artista',
+    SortMode.masEscuchadas => 'Más escuchadas',
+  };
+}
+
+/// Persistent user preferences. Small and synchronous after [load].
+class SettingsService extends ChangeNotifier {
+  late SharedPreferences _prefs;
+
+  Future<void> load() async {
+    _prefs = await SharedPreferences.getInstance();
+  }
+
+  /// Crossfade length in seconds (0 = off, songs play back to back).
+  double get crossfadeSeconds => _prefs.getDouble('crossfade') ?? 6;
+  set crossfadeSeconds(double v) =>
+      _set(() => _prefs.setDouble('crossfade', v));
+
+  /// Also crossfade when the user skips manually.
+  bool get crossfadeOnSkip => _prefs.getBool('crossfadeOnSkip') ?? false;
+  set crossfadeOnSkip(bool v) =>
+      _set(() => _prefs.setBool('crossfadeOnSkip', v));
+
+  /// Whole app tinted with the current song's colors.
+  bool get dynamicTheme => _prefs.getBool('dynamicTheme') ?? true;
+  set dynamicTheme(bool v) => _set(() => _prefs.setBool('dynamicTheme', v));
+
+  SongStyle get defaultStyle =>
+      SongStyle.values
+          .where((s) => s.name == _prefs.getString('defaultStyle'))
+          .firstOrNull ??
+      SongStyle.vibrante;
+  set defaultStyle(SongStyle v) =>
+      _set(() => _prefs.setString('defaultStyle', v.name));
+
+  ThemeMode get themeMode =>
+      ThemeMode.values
+          .where((m) => m.name == _prefs.getString('themeMode'))
+          .firstOrNull ??
+      ThemeMode.dark;
+  set themeMode(ThemeMode v) =>
+      _set(() => _prefs.setString('themeMode', v.name));
+
+  /// Animated background on the player screen (turn off to save battery).
+  bool get animatedBackground => _prefs.getBool('animatedBg') ?? true;
+  set animatedBackground(bool v) => _set(() => _prefs.setBool('animatedBg', v));
+
+  /// Android only: skip silent parts.
+  bool get skipSilence => _prefs.getBool('skipSilence') ?? false;
+  set skipSilence(bool v) => _set(() => _prefs.setBool('skipSilence', v));
+
+  SortMode get sortMode =>
+      SortMode.values
+          .where((m) => m.name == _prefs.getString('sortMode'))
+          .firstOrNull ??
+      SortMode.recientes;
+  set sortMode(SortMode v) => _set(() => _prefs.setString('sortMode', v.name));
+
+  // Session restore (not notified, written frequently).
+  List<String> get lastQueue => _prefs.getStringList('lastQueue') ?? const [];
+  int get lastIndex => _prefs.getInt('lastIndex') ?? 0;
+  int get lastPositionMs => _prefs.getInt('lastPos') ?? 0;
+  Future<void> saveSession(List<String> ids, int index, int posMs) async {
+    await _prefs.setStringList('lastQueue', ids);
+    await _prefs.setInt('lastIndex', index);
+    await _prefs.setInt('lastPos', posMs);
+  }
+
+  void _set(Future<bool> Function() write) {
+    write();
+    notifyListeners();
+  }
+}

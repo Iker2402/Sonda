@@ -1,0 +1,596 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import '../models/song.dart';
+import 'media_processing.dart';
+import 'settings_service.dart';
+
+class ImportProgress {
+  const ImportProgress(this.done, this.total, this.current);
+  final int done;
+  final int total;
+  final String current;
+}
+
+class ImportResult {
+  ImportResult({this.added = 0, this.skipped = 0, this.failed = 0});
+  int added;
+  int skipped;
+  int failed;
+}
+
+/// Owns the app's private music folder and the library index (library.json).
+///
+/// Layout (inside the app's support directory):
+///   Biblioteca/musica/    imported audio & video files
+///   Biblioteca/portadas/  square cover JPEGs
+///   Biblioteca/letras/    .lrc / .txt lyrics
+///   Biblioteca/library.json
+class LibraryService extends ChangeNotifier {
+  LibraryService(this.settings);
+  final SettingsService settings;
+
+  late Directory root;
+  late Directory musicDir;
+  late Directory coversDir;
+  late Directory lyricsDir;
+  File get _indexFile => File(p.join(root.path, 'library.json'));
+
+  final Map<String, Song> _songs = {};
+  final List<Playlist> playlists = [];
+
+  final ValueNotifier<ImportProgress?> importProgress = ValueNotifier(null);
+
+  /// Called when a song is removed so the player can drop it from the queue.
+  void Function(String songId)? onSongRemoved;
+
+  Timer? _saveTimer;
+  final _rand = Random();
+
+  List<Song> get allSongs => _songs.values.toList(growable: false);
+  int get count => _songs.length;
+  Song? byId(String id) => _songs[id];
+
+  String musicPath(Song s) => p.join(musicDir.path, s.fileName);
+  String? coverPath(Song s) =>
+      s.coverFile == null ? null : p.join(coversDir.path, s.coverFile);
+  String? lyricsPath(Song s) =>
+      s.lyricsFile == null ? null : p.join(lyricsDir.path, s.lyricsFile);
+  String? playlistCoverPath(Playlist pl) =>
+      pl.coverFile == null ? null : p.join(coversDir.path, pl.coverFile);
+
+  Future<void> load() async {
+    final base = await getApplicationSupportDirectory();
+    root = Directory(p.join(base.path, 'Biblioteca'));
+    musicDir = Directory(p.join(root.path, 'musica'));
+    coversDir = Directory(p.join(root.path, 'portadas'));
+    lyricsDir = Directory(p.join(root.path, 'letras'));
+    for (final d in [musicDir, coversDir, lyricsDir]) {
+      await d.create(recursive: true);
+    }
+    final f = _indexFile;
+    if (await f.exists()) {
+      try {
+        final data = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        for (final j in (data['songs'] as List? ?? const [])) {
+          final s = Song.fromJson(j as Map<String, dynamic>);
+          if (File(musicPath(s)).existsSync()) _songs[s.id] = s;
+        }
+        for (final j in (data['playlists'] as List? ?? const [])) {
+          playlists.add(Playlist.fromJson(j as Map<String, dynamic>));
+        }
+      } catch (e) {
+        // Keep a copy of the broken file instead of silently losing it.
+        await f.copy(
+          '${f.path}.corrupt-${DateTime.now().millisecondsSinceEpoch}',
+        );
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- queries
+
+  List<Song> sorted(Iterable<Song> songs, [SortMode? mode]) {
+    final list = songs.toList();
+    int byText(String a, String b) =>
+        a.toLowerCase().compareTo(b.toLowerCase());
+    switch (mode ?? settings.sortMode) {
+      case SortMode.recientes:
+        list.sort((a, b) => b.addedAt.compareTo(a.addedAt));
+      case SortMode.titulo:
+        list.sort((a, b) => byText(a.title, b.title));
+      case SortMode.artista:
+        list.sort((a, b) {
+          final c = byText(a.artist, b.artist);
+          return c != 0 ? c : byText(a.title, b.title);
+        });
+      case SortMode.masEscuchadas:
+        list.sort((a, b) => b.playCount.compareTo(a.playCount));
+    }
+    return list;
+  }
+
+  List<Song> search(String query) {
+    final q = _normalize(query);
+    final all = sorted(_songs.values);
+    if (q.isEmpty) return all;
+    return all
+        .where(
+          (s) =>
+              _normalize(s.title).contains(q) ||
+              _normalize(s.artist).contains(q) ||
+              _normalize(s.album).contains(q),
+        )
+        .toList();
+  }
+
+  List<Song> get favorites => sorted(_songs.values.where((s) => s.favorite));
+
+  List<Song> get recentlyPlayed {
+    final l = _songs.values.where((s) => s.lastPlayedAt > 0).toList()
+      ..sort((a, b) => b.lastPlayedAt.compareTo(a.lastPlayedAt));
+    return l.take(30).toList();
+  }
+
+  List<Song> songsOf(Playlist pl) =>
+      pl.songIds.map((id) => _songs[id]).whereType<Song>().toList();
+
+  static String _normalize(String s) {
+    const from = 'áàäâéèëêíìïîóòöôúùüûñç';
+    const to = 'aaaaeeeeiiiioooouuuunc';
+    final lower = s.toLowerCase();
+    final b = StringBuffer();
+    for (final ch in lower.split('')) {
+      final i = from.indexOf(ch);
+      b.write(i >= 0 ? to[i] : ch);
+    }
+    return b.toString().trim();
+  }
+
+  // ---------------------------------------------------------------- import
+
+  static const importExtensions = [
+    'mp3',
+    'm4a',
+    'aac',
+    'flac',
+    'wav',
+    'ogg',
+    'opus',
+    'mp4',
+    'm4v',
+    'mov',
+    'mkv',
+    'webm',
+  ];
+
+  /// Opens the system picker and imports the chosen files.
+  Future<ImportResult?> pickAndImport() async {
+    final files = await FilePicker.pickFiles(
+      dialogTitle: 'Elige canciones para importar',
+      type: FileType.custom,
+      allowedExtensions: importExtensions,
+    );
+    if (files.isEmpty) return null;
+    return importFiles(files.map(_PickedSource.new).toList());
+  }
+
+  /// Desktop: import every supported file in a folder (recursively).
+  Future<ImportResult?> pickFolderAndImport() async {
+    final dir = await FilePicker.getDirectoryPath(
+      dialogTitle: 'Elige una carpeta con música',
+    );
+    if (dir == null) return null;
+    return importPaths(await _scanFolder(dir));
+  }
+
+  Future<List<String>> _scanFolder(String dir) async {
+    final out = <String>[];
+    await for (final e in Directory(
+      dir,
+    ).list(recursive: true, followLinks: false)) {
+      if (e is File &&
+          importExtensions.contains(
+            p.extension(e.path).replaceFirst('.', '').toLowerCase(),
+          )) {
+        out.add(e.path);
+      }
+    }
+    return out;
+  }
+
+  /// Import local paths (folder import, drag & drop).
+  Future<ImportResult> importPaths(List<String> paths) async {
+    final expanded = <String>[];
+    for (final path in paths) {
+      if (await FileSystemEntity.isDirectory(path)) {
+        expanded.addAll(await _scanFolder(path));
+      } else if (importExtensions.contains(
+        p.extension(path).replaceFirst('.', '').toLowerCase(),
+      )) {
+        expanded.add(path);
+      }
+    }
+    return importFiles(expanded.map(_PathSource.new).toList());
+  }
+
+  Future<ImportResult> importFiles(List<ImportSource> sources) async {
+    final result = ImportResult();
+    final existingKeys = _songs.values
+        .map((s) => s.sourceKey)
+        .whereType<String>()
+        .toSet();
+    for (var i = 0; i < sources.length; i++) {
+      final src = sources[i];
+      importProgress.value = ImportProgress(i, sources.length, src.name);
+      try {
+        final size = await src.length();
+        final key = '${src.name.toLowerCase()}|$size';
+        if (existingKeys.contains(key)) {
+          result.skipped++;
+          continue;
+        }
+        final song = await _importOne(src, key);
+        existingKeys.add(key);
+        _songs[song.id] = song;
+        result.added++;
+        // Refresh the list every few songs so big imports feel alive.
+        if (result.added % 5 == 0) notifyListeners();
+      } catch (e) {
+        debugPrint('Import failed for ${src.name}: $e');
+        result.failed++;
+      }
+    }
+    importProgress.value = null;
+    _scheduleSave();
+    notifyListeners();
+    return result;
+  }
+
+  Future<Song> _importOne(ImportSource src, String key) async {
+    final id = _newId();
+    final ext = p.extension(src.name).toLowerCase();
+    final fileName = '$id$ext';
+    final dest = File(p.join(musicDir.path, fileName));
+    try {
+      await src.copyTo(dest);
+      final meta = await processMediaFile(
+        mediaPath: dest.path,
+        coversDir: coversDir.path,
+        id: id,
+      );
+      final guess = _guessFromFileName(p.basenameWithoutExtension(src.name));
+      final song = Song(
+        id: id,
+        title: meta.title ?? guess.$2,
+        artist: meta.artist ?? guess.$1 ?? 'Artista desconocido',
+        album: meta.album ?? '',
+        fileName: fileName,
+        durationMs: meta.durationMs ?? 0,
+        coverFile: meta.coverFile,
+        seedColor: meta.seedColor,
+        addedAt: DateTime.now().millisecondsSinceEpoch,
+        sourceKey: key,
+      );
+      // Lyrics: embedded tag, or a .lrc/.txt next to the original file.
+      String? lyrics = meta.lyrics;
+      final siblingBase = src.localPathWithoutExtension;
+      if (siblingBase != null) {
+        for (final e in ['.lrc', '.txt']) {
+          final f = File('$siblingBase$e');
+          if (await f.exists()) {
+            lyrics = await _readText(f);
+            break;
+          }
+        }
+      }
+      if (lyrics != null && lyrics.trim().isNotEmpty) {
+        final isLrc = RegExp(r'\[\d{1,3}:\d{1,2}').hasMatch(lyrics);
+        final lf = '$id${isLrc ? '.lrc' : '.txt'}';
+        await File(p.join(lyricsDir.path, lf)).writeAsString(lyrics);
+        song.lyricsFile = lf;
+      }
+      return song;
+    } catch (e) {
+      if (await dest.exists()) await dest.delete();
+      rethrow;
+    }
+  }
+
+  /// "Artist - Title" is the most common naming for downloaded files.
+  (String?, String) _guessFromFileName(String name) {
+    final cleaned = name
+        .replaceAll('_', ' ')
+        .replaceAll(
+          RegExp(
+            r'\s*[\(\[](official|video|audio|lyrics?|letra|hd|hq|4k)[^\)\]]*[\)\]]',
+            caseSensitive: false,
+          ),
+          '',
+        )
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final parts = cleaned.split(RegExp(r'\s+[-–—]\s+'));
+    if (parts.length >= 2) {
+      return (parts.first.trim(), parts.sublist(1).join(' - ').trim());
+    }
+    return (null, cleaned.isEmpty ? name : cleaned);
+  }
+
+  static Future<String> _readText(File f) async {
+    final bytes = await f.readAsBytes();
+    try {
+      return utf8.decode(bytes);
+    } catch (_) {
+      return latin1.decode(bytes);
+    }
+  }
+
+  String _newId() =>
+      '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}${_rand.nextInt(1 << 20).toRadixString(36)}';
+
+  // ---------------------------------------------------------------- edits
+
+  void update(Song s) {
+    _songs[s.id] = s;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  void toggleFavorite(Song s) {
+    s.favorite = !s.favorite;
+    update(s);
+  }
+
+  void markPlayed(Song s) {
+    s.playCount++;
+    s.lastPlayedAt = DateTime.now().millisecondsSinceEpoch;
+    _scheduleSave();
+    // No notify: avoids rebuilding lists on every track change.
+  }
+
+  void setDuration(Song s, Duration d) {
+    if (s.durationMs == d.inMilliseconds) return;
+    s.durationMs = d.inMilliseconds;
+    _scheduleSave();
+  }
+
+  Future<bool> setCoverFromBytes(Song s, Uint8List bytes) async {
+    final res = await processCoverImage(
+      bytes: bytes,
+      coversDir: coversDir.path,
+      id: s.id,
+    );
+    if (res == null) return false;
+    final old = coverPath(s);
+    s.coverFile = res.fileName;
+    s.seedColor = res.seedColor;
+    update(s);
+    if (old != null) _deleteQuietly(old);
+    return true;
+  }
+
+  Future<bool> pickCover(Song s) async {
+    final f = await FilePicker.pickFile(
+      dialogTitle: 'Elige una imagen de portada',
+      type: FileType.image,
+    );
+    if (f == null) return false;
+    return setCoverFromBytes(s, await f.readAsBytes());
+  }
+
+  void removeCover(Song s) {
+    final old = coverPath(s);
+    s.coverFile = null;
+    s.seedColor = null;
+    update(s);
+    if (old != null) _deleteQuietly(old);
+  }
+
+  Future<String?> readLyrics(Song s) async {
+    final path = lyricsPath(s);
+    if (path == null) return null;
+    final f = File(path);
+    if (!await f.exists()) return null;
+    return _readText(f);
+  }
+
+  Future<void> saveLyrics(Song s, String text) async {
+    final old = lyricsPath(s);
+    if (text.trim().isEmpty) {
+      s.lyricsFile = null;
+      update(s);
+      if (old != null) _deleteQuietly(old);
+      return;
+    }
+    final isLrc = RegExp(r'\[\d{1,3}:\d{1,2}').hasMatch(text);
+    final name = '${s.id}${isLrc ? '.lrc' : '.txt'}';
+    await File(p.join(lyricsDir.path, name)).writeAsString(text);
+    if (old != null && p.basename(old) != name) _deleteQuietly(old);
+    s.lyricsFile = name;
+    update(s);
+  }
+
+  Future<bool> pickLyrics(Song s) async {
+    final f = await FilePicker.pickFile(
+      dialogTitle: 'Elige un archivo de letra (.lrc o .txt)',
+      type: FileType.custom,
+      allowedExtensions: ['lrc', 'txt'],
+    );
+    if (f == null) return false;
+    final bytes = await f.readAsBytes();
+    String text;
+    try {
+      text = utf8.decode(bytes);
+    } catch (_) {
+      text = latin1.decode(bytes);
+    }
+    await saveLyrics(s, text);
+    return true;
+  }
+
+  Future<void> delete(Song s) async {
+    _songs.remove(s.id);
+    for (final pl in playlists) {
+      pl.songIds.remove(s.id);
+    }
+    onSongRemoved?.call(s.id);
+    _scheduleSave();
+    notifyListeners();
+    for (final path in [musicPath(s), coverPath(s), lyricsPath(s)]) {
+      if (path != null) _deleteQuietly(path);
+    }
+  }
+
+  // ---------------------------------------------------------------- playlists
+
+  Playlist createPlaylist(String name, [List<String> songIds = const []]) {
+    final pl = Playlist(
+      id: _newId(),
+      name: name.trim().isEmpty ? 'Nueva lista' : name.trim(),
+      songIds: [...songIds],
+    );
+    playlists.add(pl);
+    _scheduleSave();
+    notifyListeners();
+    return pl;
+  }
+
+  void renamePlaylist(Playlist pl, String name) {
+    pl.name = name.trim().isEmpty ? pl.name : name.trim();
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  void deletePlaylist(Playlist pl) {
+    playlists.remove(pl);
+    final c = playlistCoverPath(pl);
+    if (c != null) _deleteQuietly(c);
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  void addToPlaylist(Playlist pl, Iterable<String> ids) {
+    for (final id in ids) {
+      if (!pl.songIds.contains(id)) pl.songIds.add(id);
+    }
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  void removeFromPlaylist(Playlist pl, String id) {
+    pl.songIds.remove(id);
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  void reorderPlaylist(Playlist pl, int oldIndex, int newIndex) {
+    final id = pl.songIds.removeAt(oldIndex);
+    pl.songIds.insert(newIndex, id);
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  Future<bool> pickPlaylistCover(Playlist pl) async {
+    final f = await FilePicker.pickFile(
+      dialogTitle: 'Portada de la lista',
+      type: FileType.image,
+    );
+    if (f == null) return false;
+    final res = await processCoverImage(
+      bytes: await f.readAsBytes(),
+      coversDir: coversDir.path,
+      id: 'pl_${pl.id}',
+    );
+    if (res == null) return false;
+    final old = playlistCoverPath(pl);
+    pl.coverFile = res.fileName;
+    if (old != null) _deleteQuietly(old);
+    _scheduleSave();
+    notifyListeners();
+    return true;
+  }
+
+  // ---------------------------------------------------------------- persistence
+
+  void _scheduleSave() {
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 600), saveNow);
+  }
+
+  Future<void> saveNow() async {
+    _saveTimer?.cancel();
+    final data = jsonEncode({
+      'version': 1,
+      'songs': _songs.values.map((s) => s.toJson()).toList(),
+      'playlists': playlists.map((pl) => pl.toJson()).toList(),
+    });
+    // Write to a temp file and rename: a crash never leaves a half-written index.
+    final tmp = File('${_indexFile.path}.tmp');
+    await tmp.writeAsString(data, flush: true);
+    await tmp.rename(_indexFile.path);
+  }
+
+  void _deleteQuietly(String path) {
+    File(path).delete().catchError((_) => File(path));
+  }
+}
+
+// ------------------------------------------------------------------ sources
+
+abstract class ImportSource {
+  String get name;
+  Future<int> length();
+  Future<void> copyTo(File dest);
+  String? get localPathWithoutExtension;
+}
+
+class _PickedSource implements ImportSource {
+  _PickedSource(this.file);
+  final PlatformFile file;
+  @override
+  String get name => file.name;
+  @override
+  Future<int> length() async => file.lengthSync() ?? await file.length() ?? 0;
+  @override
+  Future<void> copyTo(File dest) async {
+    final path = file.path;
+    if (path != null && await File(path).exists()) {
+      await File(path).copy(dest.path);
+      return;
+    }
+    final sink = dest.openWrite();
+    try {
+      await sink.addStream(file.readAsByteStream());
+    } finally {
+      await sink.close();
+    }
+  }
+
+  @override
+  String? get localPathWithoutExtension {
+    final path = file.path;
+    if (path == null) return null;
+    return p.withoutExtension(path);
+  }
+}
+
+class _PathSource implements ImportSource {
+  _PathSource(this.path);
+  final String path;
+  @override
+  String get name => p.basename(path);
+  @override
+  Future<int> length() => File(path).length();
+  @override
+  Future<void> copyTo(File dest) => File(path).copy(dest.path);
+  @override
+  String? get localPathWithoutExtension => p.withoutExtension(path);
+}

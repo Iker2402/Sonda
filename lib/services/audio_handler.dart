@@ -1,0 +1,658 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:audio_service/audio_service.dart';
+import 'package:audio_session/audio_session.dart';
+import 'package:flutter/foundation.dart';
+import 'package:just_audio/just_audio.dart';
+
+import '../models/song.dart';
+import 'library_service.dart';
+import 'settings_service.dart';
+
+/// Playback engine.
+///
+/// Uses two [AudioPlayer]s so the end of one song can overlap the start of the
+/// next (crossfade). Only the "active" player drives the notification /
+/// lock-screen state. audio_service keeps the process alive in the background
+/// with a foreground service on Android.
+class MusicHandler extends BaseAudioHandler with SeekHandler {
+  MusicHandler(this.library, this.settings) {
+    for (var i = 0; i < _players.length; i++) {
+      _listen(i);
+    }
+    library.onSongRemoved = _onSongRemoved;
+    settings.addListener(_applySettings);
+    _applySettings();
+    _initSession();
+  }
+
+  final LibraryService library;
+  final SettingsService settings;
+
+  final List<AudioPlayer> _players = [AudioPlayer(), AudioPlayer()];
+  int _active = 0;
+  AudioPlayer get _player => _players[_active];
+
+  List<Song> _original = [];
+  List<Song> _songs = [];
+  int _index = -1;
+
+  bool _fading = false;
+  AudioPlayer? _fadingFrom;
+  Timer? _fadeTimer;
+  int _loadToken = 0;
+
+  Timer? _sleepTimer;
+  DateTime? sleepAt;
+  bool sleepAtEndOfSong = false;
+
+  Timer? _sessionSaveTimer;
+
+  /// UI-friendly notifiers.
+  final ValueNotifier<Song?> currentSong = ValueNotifier(null);
+  final ValueNotifier<List<Song>> queueSongs = ValueNotifier(const []);
+  final ValueNotifier<String?> lastError = ValueNotifier(null);
+  final ValueNotifier<int> sleepTick = ValueNotifier(0);
+
+  int get currentIndex => _index;
+  bool get shuffleOn =>
+      playbackState.value.shuffleMode == AudioServiceShuffleMode.all;
+  AudioServiceRepeatMode get repeatMode => playbackState.value.repeatMode;
+  Duration get position => _player.position;
+  Duration? get duration => _player.duration;
+  bool get playing => _player.playing;
+  double get speed => _player.speed;
+
+  /// Position updates (4 per second) that follow whichever player is active.
+  /// Shared by all widgets and paused when nothing on screen listens, so it
+  /// costs nothing with the screen off.
+  late final Stream<Duration> positionTicker = _tick().asBroadcastStream(
+    onListen: (sub) => sub.resume(),
+    onCancel: (sub) => sub.pause(),
+  );
+
+  Stream<Duration> _tick() async* {
+    while (true) {
+      yield _player.position;
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+  }
+
+  // ------------------------------------------------------------- setup
+
+  Future<void> _initSession() async {
+    try {
+      final session = await AudioSession.instance;
+      await session.configure(const AudioSessionConfiguration.music());
+      // Headphones unplugged / Bluetooth disconnected: pause, like Spotify.
+      session.becomingNoisyEventStream.listen((_) => pause());
+    } catch (e) {
+      debugPrint('Audio session error: $e');
+    }
+  }
+
+  void _applySettings() {
+    if (!kIsWeb && Platform.isAndroid) {
+      for (final p in _players) {
+        p.setSkipSilenceEnabled(settings.skipSilence).catchError((_) {});
+      }
+    }
+  }
+
+  void _listen(int i) {
+    final p = _players[i];
+    p.playbackEventStream.listen(
+      (_) {
+        if (i == _active) _broadcast();
+      },
+      onError: (Object e, StackTrace st) {
+        if (i == _active) _handleError(e);
+      },
+    );
+    p.playingStream.listen((_) {
+      if (i == _active) _broadcast();
+    });
+    p.processingStateStream.listen((state) {
+      if (i == _active && state == ProcessingState.completed && !_fading) {
+        _onCompleted();
+      }
+    });
+    p.positionStream.listen((pos) {
+      if (i == _active) _maybeStartCrossfade(pos);
+    });
+    p.durationStream.listen((d) {
+      if (i != _active || d == null) return;
+      final s = currentSong.value;
+      if (s != null) {
+        library.setDuration(s, d);
+        final item = mediaItem.value;
+        if (item != null && item.duration != d) {
+          mediaItem.add(item.copyWith(duration: d));
+        }
+      }
+    });
+  }
+
+  // ------------------------------------------------------------- public API
+
+  /// Plays [songs] starting at [start]. If [shuffle] is set the order is mixed
+  /// (keeping the chosen song first).
+  Future<void> playSongs(
+    List<Song> songs, {
+    int start = 0,
+    bool? shuffle,
+  }) async {
+    if (songs.isEmpty) return;
+    _original = List.of(songs);
+    final wantShuffle = shuffle ?? shuffleOn;
+    if (wantShuffle) {
+      final first = shuffle == true && start == 0
+          ? songs[Random().nextInt(songs.length)]
+          : songs[start];
+      final rest = List.of(songs)..remove(first);
+      rest.shuffle();
+      _songs = [first, ...rest];
+      _index = 0;
+    } else {
+      _songs = List.of(songs);
+      _index = start.clamp(0, songs.length - 1);
+    }
+    _setShuffleFlag(wantShuffle);
+    _publishQueue();
+    await _playIndex(_index);
+  }
+
+  void playNext(Song s) {
+    if (_songs.isEmpty) {
+      playSongs([s]);
+      return;
+    }
+    _songs.insert(_index + 1, s);
+    _original.add(s);
+    _publishQueue();
+  }
+
+  void addToQueue(Song s) {
+    if (_songs.isEmpty) {
+      playSongs([s]);
+      return;
+    }
+    _songs.add(s);
+    _original.add(s);
+    _publishQueue();
+  }
+
+  void removeFromQueueAt(int i) {
+    if (i < 0 || i >= _songs.length || i == _index) return;
+    final s = _songs.removeAt(i);
+    _original.remove(s);
+    if (i < _index) _index--;
+    _publishQueue();
+    _broadcast();
+  }
+
+  void moveQueueItem(int from, int to) {
+    final s = _songs.removeAt(from);
+    _songs.insert(to, s);
+    final current = currentSong.value;
+    if (current != null) _index = _songs.indexOf(current);
+    _publishQueue();
+    _broadcast();
+  }
+
+  Future<void> togglePlay() => _player.playing ? pause() : play();
+
+  Future<void> cycleRepeat() {
+    final next = switch (repeatMode) {
+      AudioServiceRepeatMode.none => AudioServiceRepeatMode.all,
+      AudioServiceRepeatMode.all => AudioServiceRepeatMode.one,
+      _ => AudioServiceRepeatMode.none,
+    };
+    return setRepeatMode(next);
+  }
+
+  Future<void> toggleShuffle() => setShuffleMode(
+    shuffleOn ? AudioServiceShuffleMode.none : AudioServiceShuffleMode.all,
+  );
+
+  /// Sleep timer. [d] null cancels. [endOfSong] pauses when the current song ends.
+  void setSleepTimer(Duration? d, {bool endOfSong = false}) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    sleepAt = null;
+    sleepAtEndOfSong = endOfSong;
+    if (d != null) {
+      sleepAt = DateTime.now().add(d);
+      _sleepTimer = Timer(d, _sleepNow);
+    }
+    sleepTick.value++;
+  }
+
+  Future<void> _sleepNow() async {
+    _sleepTimer = null;
+    sleepAt = null;
+    sleepAtEndOfSong = false;
+    sleepTick.value++;
+    _completeFadeNow();
+    // Gentle 8 second fade-out before pausing.
+    final p = _player;
+    const steps = 40;
+    for (var s = steps; s >= 0; s--) {
+      if (!p.playing) break;
+      await p.setVolume(s / steps);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    await p.pause();
+    await p.setVolume(1);
+  }
+
+  // ------------------------------------------------------------- AudioHandler overrides
+
+  @override
+  Future<void> play() async {
+    if (_index < 0) {
+      if (_songs.isNotEmpty) await _playIndex(0);
+      return;
+    }
+    if (_player.processingState == ProcessingState.idle) {
+      await _playIndex(_index, startAt: _player.position, countPlay: false);
+      return;
+    }
+    unawaited(_player.play());
+  }
+
+  @override
+  Future<void> pause() async {
+    _completeFadeNow();
+    await _player.pause();
+    _saveSession();
+  }
+
+  @override
+  Future<void> stop() async {
+    _completeFadeNow();
+    _saveSession();
+    for (final p in _players) {
+      await p.stop();
+    }
+    await super.stop();
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    _completeFadeNow();
+    await _player.seek(position);
+  }
+
+  @override
+  Future<void> skipToNext() async {
+    final next = _nextIndex(auto: false);
+    if (next == null) return;
+    if (settings.crossfadeOnSkip &&
+        settings.crossfadeSeconds > 0 &&
+        _player.playing) {
+      await _crossfadeTo(next, seconds: min(3.0, settings.crossfadeSeconds));
+    } else {
+      await _playIndex(next);
+    }
+  }
+
+  @override
+  Future<void> skipToPrevious() async {
+    if (_player.position > const Duration(seconds: 3) || _index <= 0) {
+      if (_index <= 0 &&
+          repeatMode == AudioServiceRepeatMode.all &&
+          _songs.length > 1 &&
+          _player.position <= const Duration(seconds: 3)) {
+        await _playIndex(_songs.length - 1);
+      } else {
+        await seek(Duration.zero);
+      }
+      return;
+    }
+    await _playIndex(_index - 1);
+  }
+
+  @override
+  Future<void> skipToQueueItem(int index) async {
+    if (index < 0 || index >= _songs.length) return;
+    await _playIndex(index);
+  }
+
+  @override
+  Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) async {
+    playbackState.add(playbackState.value.copyWith(repeatMode: repeatMode));
+  }
+
+  @override
+  Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) async {
+    final on = shuffleMode != AudioServiceShuffleMode.none;
+    final current = currentSong.value;
+    if (on) {
+      final rest = List.of(_original);
+      if (current != null) rest.remove(current);
+      rest.shuffle();
+      _songs = [?current, ...rest];
+      _index = current != null ? 0 : -1;
+    } else {
+      _songs = List.of(_original);
+      _index = current != null ? _songs.indexOf(current) : -1;
+    }
+    _setShuffleFlag(on);
+    _publishQueue();
+    _broadcast();
+  }
+
+  @override
+  Future<void> setSpeed(double speed) async {
+    for (final p in _players) {
+      await p.setSpeed(speed);
+    }
+    _broadcast();
+  }
+
+  @override
+  Future<void> onTaskRemoved() async {
+    // Swiping the app away from recents keeps music playing, like Spotify.
+    // If nothing is playing, release everything.
+    if (!_player.playing) await stop();
+  }
+
+  // ------------------------------------------------------------- internals
+
+  void _setShuffleFlag(bool on) {
+    playbackState.add(
+      playbackState.value.copyWith(
+        shuffleMode: on
+            ? AudioServiceShuffleMode.all
+            : AudioServiceShuffleMode.none,
+      ),
+    );
+  }
+
+  int? _nextIndex({required bool auto}) {
+    if (_songs.isEmpty) return null;
+    if (auto && repeatMode == AudioServiceRepeatMode.one) return _index;
+    if (_index + 1 < _songs.length) return _index + 1;
+    if (repeatMode != AudioServiceRepeatMode.none) return 0;
+    return null;
+  }
+
+  AudioSource _sourceFor(Song s) => AudioSource.file(library.musicPath(s));
+
+  Future<void> _playIndex(
+    int i, {
+    Duration? startAt,
+    bool autoplay = true,
+    bool countPlay = true,
+  }) async {
+    if (i < 0 || i >= _songs.length) return;
+    _completeFadeNow();
+    final token = ++_loadToken;
+    _index = i;
+    final song = _songs[i];
+    _onTrackChanged(song, countPlay: countPlay);
+    final other = _players[1 - _active];
+    if (other.processingState != ProcessingState.idle) unawaited(other.stop());
+    try {
+      await _player.setVolume(1);
+      await _player.setAudioSource(_sourceFor(song), initialPosition: startAt);
+      if (token != _loadToken) return;
+      lastError.value = null;
+      if (autoplay) unawaited(_player.play());
+    } on PlayerInterruptedException {
+      // A newer request replaced this one.
+    } catch (e) {
+      if (token != _loadToken) return;
+      _handleError(e);
+    }
+  }
+
+  void _maybeStartCrossfade(Duration pos) {
+    if (_fading || !_player.playing) return;
+    final cf = settings.crossfadeSeconds;
+    if (cf <= 0) return;
+    final d = _player.duration;
+    if (d == null || d.inMilliseconds < cf * 3000) return; // too short to fade
+    final remaining = d - pos;
+    if (remaining > Duration(milliseconds: (cf * 1000).round())) return;
+    if (sleepAtEndOfSong) return; // let it end and stop
+    final next = _nextIndex(auto: true);
+    if (next == null) return;
+    _crossfadeTo(next, seconds: remaining.inMilliseconds / 1000);
+  }
+
+  Future<void> _crossfadeTo(int i, {required double seconds}) async {
+    if (_fading) _completeFadeNow();
+    _fading = true;
+    final token = ++_loadToken;
+    final from = _player;
+    final toIdx = 1 - _active;
+    final to = _players[toIdx];
+    final song = _songs[i];
+    try {
+      await to.setVolume(0);
+      await to.setSpeed(from.speed);
+      await to.setAudioSource(_sourceFor(song));
+    } catch (e) {
+      _fading = false;
+      if (token == _loadToken && e is! PlayerInterruptedException) {
+        debugPrint('Crossfade load failed: $e');
+      }
+      return;
+    }
+    if (token != _loadToken) {
+      _fading = false;
+      return;
+    }
+    _fadingFrom = from;
+    _active = toIdx;
+    _index = i;
+    _onTrackChanged(song);
+    unawaited(to.play());
+
+    final totalMs = max(300, (seconds * 1000).round());
+    final sw = Stopwatch()..start();
+    _fadeTimer?.cancel();
+    _fadeTimer = Timer.periodic(const Duration(milliseconds: 50), (t) {
+      final x = (sw.elapsedMilliseconds / totalMs).clamp(0.0, 1.0);
+      // Equal-power curve: perceived loudness stays constant during the mix.
+      from.setVolume(cos(x * pi / 2));
+      to.setVolume(sin(x * pi / 2));
+      if (x >= 1) _completeFadeNow();
+    });
+    _broadcast();
+  }
+
+  void _completeFadeNow() {
+    if (!_fading) return;
+    _fadeTimer?.cancel();
+    _fadeTimer = null;
+    final from = _fadingFrom;
+    _fadingFrom = null;
+    _fading = false;
+    if (from != null && from != _player) {
+      from.stop();
+      from.setVolume(1);
+    }
+    _player.setVolume(1);
+  }
+
+  void _onCompleted() {
+    if (sleepAtEndOfSong) {
+      sleepAtEndOfSong = false;
+      sleepTick.value++;
+      _player.pause();
+      _player.seek(Duration.zero);
+      return;
+    }
+    final next = _nextIndex(auto: true);
+    if (next == null) {
+      _player.pause();
+      _player.seek(Duration.zero);
+      return;
+    }
+    _playIndex(next);
+  }
+
+  void _onTrackChanged(Song song, {bool countPlay = true}) {
+    currentSong.value = song;
+    if (countPlay) library.markPlayed(song);
+    final cover = library.coverPath(song);
+    mediaItem.add(
+      MediaItem(
+        id: song.id,
+        title: song.title,
+        artist: song.artist,
+        album: song.album.isEmpty ? null : song.album,
+        duration: song.durationMs > 0 ? song.duration : null,
+        artUri: cover != null ? Uri.file(cover) : null,
+      ),
+    );
+    _broadcast();
+    _saveSession();
+  }
+
+  /// Refresh the notification after the user edits the current song.
+  void refreshCurrent() {
+    final s = currentSong.value;
+    if (s == null) return;
+    final cover = library.coverPath(s);
+    final item = mediaItem.value;
+    if (item == null) return;
+    mediaItem.add(
+      item.copyWith(
+        title: s.title,
+        artist: s.artist,
+        album: s.album,
+        artUri: cover != null ? Uri.file(cover) : null,
+      ),
+    );
+    currentSong.value = null;
+    currentSong.value = s;
+  }
+
+  void _publishQueue() {
+    queueSongs.value = List.unmodifiable(_songs);
+    queue.add(
+      _songs
+          .map((s) => MediaItem(id: s.id, title: s.title, artist: s.artist))
+          .toList(growable: false),
+    );
+  }
+
+  void _handleError(Object e) {
+    final s = currentSong.value;
+    lastError.value = 'No se pudo reproducir "${s?.title ?? 'la canción'}"';
+    debugPrint('Playback error: $e');
+    // Skip broken files automatically instead of getting stuck.
+    final next = _nextIndex(auto: false);
+    if (next != null && next != _index) {
+      Future<void>.delayed(
+        const Duration(milliseconds: 500),
+        () => _playIndex(next),
+      );
+    }
+  }
+
+  void _onSongRemoved(String id) {
+    final current = currentSong.value;
+    _original.removeWhere((s) => s.id == id);
+    final wasCurrent = current?.id == id;
+    final idx = _songs.indexWhere((s) => s.id == id);
+    if (idx < 0) return;
+    _songs.removeAt(idx);
+    if (wasCurrent) {
+      _completeFadeNow();
+      for (final p in _players) {
+        p.stop();
+      }
+      if (_songs.isEmpty) {
+        _index = -1;
+        currentSong.value = null;
+        mediaItem.add(null);
+      } else {
+        _playIndex(idx.clamp(0, _songs.length - 1), autoplay: _player.playing);
+      }
+    } else if (idx < _index) {
+      _index--;
+    }
+    _publishQueue();
+    _broadcast();
+  }
+
+  static const _stateMap = {
+    ProcessingState.idle: AudioProcessingState.idle,
+    ProcessingState.loading: AudioProcessingState.loading,
+    ProcessingState.buffering: AudioProcessingState.buffering,
+    ProcessingState.ready: AudioProcessingState.ready,
+    ProcessingState.completed: AudioProcessingState.completed,
+  };
+
+  void _broadcast() {
+    final p = _player;
+    playbackState.add(
+      playbackState.value.copyWith(
+        controls: [
+          MediaControl.skipToPrevious,
+          if (p.playing) MediaControl.pause else MediaControl.play,
+          MediaControl.skipToNext,
+        ],
+        systemActions: const {
+          MediaAction.seek,
+          MediaAction.seekForward,
+          MediaAction.seekBackward,
+        },
+        androidCompactActionIndices: const [0, 1, 2],
+        processingState: _index < 0
+            ? AudioProcessingState.idle
+            : _stateMap[p.processingState]!,
+        playing: p.playing,
+        updatePosition: p.position,
+        bufferedPosition: p.bufferedPosition,
+        speed: p.speed,
+        queueIndex: _index < 0 ? null : _index,
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------- session restore
+
+  void _saveSession() {
+    _sessionSaveTimer?.cancel();
+    _sessionSaveTimer = Timer(const Duration(seconds: 1), () {
+      settings.saveSession(
+        _songs.map((s) => s.id).toList(),
+        _index,
+        _player.position.inMilliseconds,
+      );
+    });
+  }
+
+  /// Restores the last queue (paused) so the app opens where you left it.
+  Future<void> restoreSession() async {
+    final songs = settings.lastQueue
+        .map(library.byId)
+        .whereType<Song>()
+        .toList();
+    if (songs.isEmpty) return;
+    _original = List.of(songs);
+    _songs = List.of(songs);
+    final idx = settings.lastIndex.clamp(0, songs.length - 1);
+    _publishQueue();
+    await _playIndex(
+      idx,
+      startAt: Duration(milliseconds: settings.lastPositionMs),
+      autoplay: false,
+      countPlay: false,
+    );
+  }
+
+  Future<void> disposeAll() async {
+    for (final p in _players) {
+      await p.dispose();
+    }
+  }
+}

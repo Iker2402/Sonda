@@ -1,0 +1,223 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../app_state.dart';
+import '../models/song.dart';
+import '../utils/lrc.dart';
+import 'lyrics_editor.dart';
+
+class LyricsView extends StatefulWidget {
+  const LyricsView({super.key, required this.song});
+  final Song song;
+
+  @override
+  State<LyricsView> createState() => _LyricsViewState();
+}
+
+class _LyricsViewState extends State<LyricsView> {
+  Lyrics? _lyrics;
+  bool _loading = true;
+  String? _loadedFor;
+  int _current = -1;
+  List<GlobalKey> _keys = [];
+  StreamSubscription<Duration>? _posSub;
+  bool _userScrolling = false;
+  Timer? _resumeAutoScroll;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _posSub = player.positionTicker.listen(_onPosition);
+  }
+
+  @override
+  void didUpdateWidget(LyricsView old) {
+    super.didUpdateWidget(old);
+    if (_loadedFor != '${widget.song.id}|${widget.song.lyricsFile}') _load();
+  }
+
+  @override
+  void dispose() {
+    _posSub?.cancel();
+    _resumeAutoScroll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final song = widget.song;
+    final key = '${song.id}|${song.lyricsFile}';
+    _loadedFor = key;
+    setState(() => _loading = true);
+    final text = await library.readLyrics(song);
+    if (!mounted || _loadedFor != key) return;
+    final lyrics = text == null ? null : Lyrics.parse(text);
+    setState(() {
+      _lyrics = (lyrics == null || lyrics.isEmpty) ? null : lyrics;
+      _keys = List.generate(_lyrics?.lines.length ?? 0, (_) => GlobalKey());
+      _current = -1;
+      _loading = false;
+    });
+  }
+
+  void _onPosition(Duration pos) {
+    final l = _lyrics;
+    if (l == null || !l.synced || !mounted) return;
+    // Small lead so the line lights up as it is sung, not after.
+    final idx = l.indexAt(pos + const Duration(milliseconds: 250));
+    if (idx == _current) return;
+    setState(() => _current = idx);
+    if (idx >= 0 && !_userScrolling) {
+      final ctx = _keys[idx].currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.4,
+          duration: const Duration(milliseconds: 450),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    final l = _lyrics;
+    if (l == null) return _empty(context);
+
+    final lines = l.lines;
+    return NotificationListener<ScrollNotification>(
+      onNotification: (n) {
+        if (n is UserScrollNotification) {
+          _userScrolling = true;
+          _resumeAutoScroll?.cancel();
+          _resumeAutoScroll = Timer(
+            const Duration(seconds: 3),
+            () => _userScrolling = false,
+          );
+        }
+        return false;
+      },
+      child: ShaderMask(
+        shaderCallback: (r) => const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.transparent,
+            Colors.black,
+            Colors.black,
+            Colors.transparent,
+          ],
+          stops: [0, 0.08, 0.92, 1],
+        ).createShader(r),
+        blendMode: BlendMode.dstIn,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(vertical: 80),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var i = 0; i < lines.length; i++)
+                GestureDetector(
+                  key: _keys[i],
+                  behavior: HitTestBehavior.opaque,
+                  onTap: l.synced ? () => player.seek(lines[i].time) : null,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    child: AnimatedDefaultTextStyle(
+                      duration: const Duration(milliseconds: 250),
+                      style:
+                          (theme.textTheme.headlineSmall ?? const TextStyle())
+                              .copyWith(
+                                fontSize: l.synced ? 25 : 20,
+                                height: 1.25,
+                                fontWeight: l.synced
+                                    ? FontWeight.w800
+                                    : FontWeight.w600,
+                                color: !l.synced
+                                    ? theme.colorScheme.onSurface
+                                    : i == _current
+                                    ? theme.colorScheme.onSurface
+                                    : theme.colorScheme.onSurface.withValues(
+                                        alpha: i < _current ? 0.35 : 0.5,
+                                      ),
+                              ),
+                      child: Text(lines[i].text.isEmpty ? '♪' : lines[i].text),
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 12),
+              Center(
+                child: TextButton.icon(
+                  onPressed: () => _openEditor(context),
+                  icon: const Icon(Icons.edit_note_rounded),
+                  label: Text(
+                    l.synced ? 'Editar letra' : 'Editar o sincronizar letra',
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openEditor(BuildContext context) => Navigator.push(
+    context,
+    MaterialPageRoute(builder: (_) => LyricsEditor(song: widget.song)),
+  );
+
+  Widget _empty(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.lyrics_outlined,
+              size: 56,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Esta canción no tiene letra',
+              style: theme.textTheme.titleLarge,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Importa un archivo .lrc (sincronizado) o .txt, o pégala tú. '
+              'Si al importar hay un .lrc con el mismo nombre que la canción, se añade solo.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              alignment: WrapAlignment.center,
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: () => library.pickLyrics(widget.song),
+                  icon: const Icon(Icons.file_open_rounded),
+                  label: const Text('Importar .lrc / .txt'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _openEditor(context),
+                  icon: const Icon(Icons.edit_rounded),
+                  label: const Text('Escribir o pegar'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

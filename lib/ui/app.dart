@@ -1,0 +1,39 @@
+import 'package:flutter/material.dart';
+
+import '../app_state.dart';
+import '../models/song.dart';
+import 'home_screen.dart';
+import 'theme.dart';
+
+class MusicApp extends StatelessWidget {
+  const MusicApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([settings, player.currentSong, library]),
+      builder: (context, _) {
+        final song = player.currentSong.value;
+        final dynamic = settings.dynamicTheme && song != null;
+        final seed = dynamic ? Color(song.themeColor) : fallbackSeed;
+        final style = dynamic
+            ? (song.style ?? settings.defaultStyle)
+            : SongStyle.vibrante;
+        return MaterialApp(
+          title: 'App Música',
+          debugShowCheckedModeBanner: false,
+          themeMode: settings.themeMode,
+          themeAnimationDuration: const Duration(milliseconds: 600),
+          themeAnimationCurve: Curves.easeOutCubic,
+          theme: buildTheme(
+            schemeFor(seed: seed, style: style, brightness: Brightness.light),
+          ),
+          darkTheme: buildTheme(
+            schemeFor(seed: seed, style: style, brightness: Brightness.dark),
+          ),
+          home: const HomeScreen(),
+        );
+      },
+    );
+  }
+}

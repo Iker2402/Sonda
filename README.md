@@ -1,0 +1,63 @@
+# App Música
+
+Reproductor de música propio, **100 % offline**, ligero y muy personalizable. Un solo código en Flutter para **Android (.apk)** y **Windows (.exe)**.
+
+## Qué hace
+
+- **Sin internet, sin cuentas, sin anuncios.** Tu música vive en la carpeta privada de la app.
+- **Suena en segundo plano**: con la pantalla apagada, el móvil bloqueado o la app minimizada. Controles en la notificación, la pantalla de bloqueo y los auriculares Bluetooth. Se pausa sola al desconectar los auriculares.
+- **Importación sencilla** de mp3, m4a, flac, wav, ogg, opus y **mp4** (también mkv, webm y mov). En PC puedes arrastrar archivos o carpetas a la ventana, o usar "Importar carpeta".
+  - Lee título, artista, álbum y portada de las etiquetas. Si no las hay, entiende nombres tipo `Artista - Canción (Official Video).mp3`.
+  - Si junto a la canción hay un `.lrc` o `.txt` con el mismo nombre, la letra se añade sola.
+  - No importa dos veces el mismo archivo.
+- **Fundido (crossfade)** entre canciones, de 0 a 12 s, con curva de potencia constante para que el volumen no baje en la mezcla. También puede fundir al pulsar "siguiente".
+- **Portadas cuadradas personalizables**: elige cualquier imagen y se recorta y optimiza sola.
+- **Tema dinámico**: toda la app toma el color de la portada de lo que suena, con fondo animado en el reproductor. Cada canción puede tener su propio color y estilo (Vibrante, Expresivo, Suave, Neón o Monocromo).
+- **Letras** sincronizadas (.lrc) que se resaltan al ritmo de la canción (tócalas para saltar a esa parte), o letra en texto. Incluye un modo para **sincronizar tú mismo** una letra tocando al empezar cada línea.
+- Favoritas, listas con portada propia, cola editable, aleatorio, repetir, búsqueda sin tildes, ordenar por más escuchadas, temporizador de apagado con fundido, velocidad de reproducción y "saltar silencios" (Android).
+- Recuerda la cola y el punto donde lo dejaste.
+
+### Sobre los mp4
+
+Se reproduce el **audio** del mp4 con su calidad original, así gasta muy poca batería. Ver el vídeo es una de las siguientes mejoras.
+
+## Descargar
+
+Cada cambio en `main` compila la app en GitHub Actions (pestaña **Actions**, último run, apartado *Artifacts*):
+
+- `AppMusica-android` → `AppMusica.apk`
+- `AppMusica-windows` → `AppMusica-Setup.exe` (instalador) y `AppMusica-portable.zip`
+
+Si creas una etiqueta `v1.0.0`, se publica una *Release* con los tres archivos.
+
+### Firma del APK
+
+Para que cada versión nueva se instale **encima** de la anterior sin perder la biblioteca, el APK debe firmarse siempre con la misma clave. Añade estos secretos al repositorio (Settings → Secrets and variables → Actions):
+
+- `ANDROID_KEYSTORE_BASE64`: el archivo `.jks` en base64
+- `ANDROID_KEYSTORE_PASSWORD`: su contraseña (alias `appmusica`)
+
+Sin ellos la compilación usa una clave de depuración temporal.
+
+## Desarrollo
+
+```bash
+flutter pub get
+flutter run            # en un móvil Android conectado
+flutter run -d windows # en Windows
+flutter test
+```
+
+Estructura:
+
+- `lib/services/audio_handler.dart`: motor de reproducción (dos reproductores para el crossfade, segundo plano con audio_service).
+- `lib/services/library_service.dart`: carpeta de la app, importación, portadas, letras y listas (`library.json`).
+- `lib/services/media_processing.dart`: lectura de etiquetas y procesado de portadas en segundo plano.
+- `lib/ui/`: pantallas.
+
+## Próximas ideas
+
+- Transcripción automática de letras con Whisper en la versión de PC, que luego pasan al móvil.
+- Ver el vídeo de los mp4.
+- Sincronizar la biblioteca entre PC y móvil.
+- Ecualizador.

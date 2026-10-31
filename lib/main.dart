@@ -1,0 +1,48 @@
+import 'dart:io';
+
+import 'package:audio_service/audio_service.dart';
+import 'package:flutter/material.dart';
+import 'package:just_audio_media_kit/just_audio_media_kit.dart';
+
+import 'app_state.dart';
+import 'services/audio_handler.dart';
+import 'services/library_service.dart';
+import 'services/settings_service.dart';
+import 'ui/app.dart';
+
+Future<void> main(List<String> args) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isWindows || Platform.isLinux) {
+    // just_audio has no native Windows backend; media_kit (libmpv) provides one.
+    JustAudioMediaKit.ensureInitialized(windows: true, linux: true);
+    JustAudioMediaKit.title = 'App Música';
+  }
+
+  settings = SettingsService();
+  await settings.load();
+  library = LibraryService(settings);
+  await library.load();
+
+  player = await AudioService.init(
+    builder: () => MusicHandler(library, settings),
+    config: const AudioServiceConfig(
+      androidNotificationChannelId: 'com.iker.app_musica.playback',
+      androidNotificationChannelName: 'Reproducción',
+      androidNotificationChannelDescription:
+          'Controles de la música en reproducción',
+      androidNotificationIcon: 'drawable/ic_stat_music',
+      androidStopForegroundOnPause: true,
+      preloadArtwork: true,
+    ),
+  );
+  await player.restoreSession();
+
+  runApp(const MusicApp());
+
+  // PC: "Abrir con…" / dragging files onto the .exe imports them.
+  if ((Platform.isWindows || Platform.isLinux) && args.isNotEmpty) {
+    final result = await library.importPaths(args);
+    final first = library.sorted(library.allSongs).firstOrNull;
+    if (result.added > 0 && first != null) await player.playSongs([first]);
+  }
+}

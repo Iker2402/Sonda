@@ -1,0 +1,295 @@
+import 'package:flutter/material.dart';
+
+import '../app_state.dart';
+import '../models/song.dart';
+import 'lyrics_editor.dart';
+import 'theme.dart';
+import 'widgets/cover_art.dart';
+
+/// Edit a song's cover, info, colors, style and lyrics.
+class SongEditor extends StatefulWidget {
+  const SongEditor({super.key, required this.song});
+  final Song song;
+
+  @override
+  State<SongEditor> createState() => _SongEditorState();
+}
+
+class _SongEditorState extends State<SongEditor> {
+  late final _title = TextEditingController(text: widget.song.title);
+  late final _artist = TextEditingController(text: widget.song.artist);
+  late final _album = TextEditingController(text: widget.song.album);
+  bool _busy = false;
+
+  static const _swatches = [
+    0xFFE53935,
+    0xFFFF7043,
+    0xFFFFB300,
+    0xFFC0CA33,
+    0xFF43A047,
+    0xFF00897B,
+    0xFF00ACC1,
+    0xFF1E88E5,
+    0xFF3949AB,
+    0xFF7E57C2,
+    0xFFD81B60,
+    0xFF8D6E63,
+  ];
+
+  Song get song => widget.song;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _artist.dispose();
+    _album.dispose();
+    super.dispose();
+  }
+
+  void _saveText() {
+    final t = _title.text.trim();
+    final a = _artist.text.trim();
+    if (t.isNotEmpty) song.title = t;
+    song.artist = a.isEmpty ? 'Artista desconocido' : a;
+    song.album = _album.text.trim();
+    library.update(song);
+    if (player.currentSong.value?.id == song.id) player.refreshCurrent();
+  }
+
+  Future<void> _changeCover() async {
+    setState(() => _busy = true);
+    try {
+      await library.pickCover(song);
+      if (player.currentSong.value?.id == song.id) player.refreshCurrent();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _changed() {
+    library.update(song);
+    if (player.currentSong.value?.id == song.id) player.refreshCurrent();
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final brightness = Theme.of(context).brightness;
+    final scheme = schemeFor(
+      seed: Color(song.themeColor),
+      style: song.style ?? settings.defaultStyle,
+      brightness: brightness,
+    );
+    return PopScope(
+      onPopInvokedWithResult: (_, _) => _saveText(),
+      child: AnimatedTheme(
+        data: buildTheme(scheme),
+        child: Builder(
+          builder: (context) {
+            final theme = Theme.of(context);
+            return Scaffold(
+              appBar: AppBar(title: const Text('Editar canción')),
+              body: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+                children: [
+                  Center(
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        GestureDetector(
+                          onTap: _busy ? null : _changeCover,
+                          child: CoverArt(song: song, size: 220, radius: 24),
+                        ),
+                        if (_busy) const CircularProgressIndicator(),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8,
+                    children: [
+                      FilledButton.tonalIcon(
+                        onPressed: _busy ? null : _changeCover,
+                        icon: const Icon(Icons.image_rounded),
+                        label: const Text('Cambiar portada'),
+                      ),
+                      if (song.coverFile != null)
+                        TextButton(
+                          onPressed: () {
+                            library.removeCover(song);
+                            _changed();
+                          },
+                          child: const Text('Quitar'),
+                        ),
+                    ],
+                  ),
+                  Center(
+                    child: Text(
+                      'Se recorta en cuadrado automáticamente',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  TextField(
+                    controller: _title,
+                    decoration: const InputDecoration(labelText: 'Título'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _artist,
+                    decoration: const InputDecoration(labelText: 'Artista'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _album,
+                    decoration: const InputDecoration(labelText: 'Álbum'),
+                  ),
+                  const SizedBox(height: 28),
+                  Text('Color', style: theme.textTheme.titleMedium),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Por defecto se saca de la portada.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      _ColorDot(
+                        color: Color(song.autoColor),
+                        selected: song.customColor == null,
+                        icon: Icons.auto_awesome_rounded,
+                        onTap: () {
+                          song.customColor = null;
+                          _changed();
+                        },
+                      ),
+                      for (final c in _swatches)
+                        _ColorDot(
+                          color: Color(c),
+                          selected: song.customColor == c,
+                          onTap: () {
+                            song.customColor = c;
+                            _changed();
+                          },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  Text('Estilo visual', style: theme.textTheme.titleMedium),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: Text(
+                          'Por defecto (${settings.defaultStyle.label})',
+                        ),
+                        selected: song.style == null,
+                        onSelected: (_) {
+                          song.style = null;
+                          _changed();
+                        },
+                      ),
+                      for (final s in SongStyle.values)
+                        ChoiceChip(
+                          label: Text(s.label),
+                          selected: song.style == s,
+                          onSelected: (_) {
+                            song.style = s;
+                            _changed();
+                          },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 28),
+                  Text('Letra', style: theme.textTheme.titleMedium),
+                  const SizedBox(height: 8),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.lyrics_outlined),
+                    title: Text(
+                      song.lyricsFile == null
+                          ? 'Sin letra'
+                          : song.lyricsFile!.endsWith('.lrc')
+                          ? 'Letra sincronizada'
+                          : 'Letra en texto',
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () async {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => LyricsEditor(song: song),
+                        ),
+                      );
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    '${song.extensionLabel}${song.isVideo ? ' (vídeo, se reproduce el audio)' : ''}'
+                    ' · Reproducida ${song.playCount} ${song.playCount == 1 ? 'vez' : 'veces'}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _ColorDot extends StatelessWidget {
+  const _ColorDot({
+    required this.color,
+    required this.selected,
+    required this.onTap,
+    this.icon,
+  });
+  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final onColor = color.computeLuminance() > 0.5
+        ? Colors.black
+        : Colors.white;
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        width: 42,
+        height: 42,
+        decoration: BoxDecoration(
+          color: color,
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: selected
+                ? Theme.of(context).colorScheme.onSurface
+                : Colors.transparent,
+            width: 3,
+          ),
+        ),
+        child: selected
+            ? Icon(icon ?? Icons.check_rounded, color: onColor, size: 20)
+            : (icon != null
+                  ? Icon(icon, color: onColor.withValues(alpha: 0.7), size: 18)
+                  : null),
+      ),
+    );
+  }
+}

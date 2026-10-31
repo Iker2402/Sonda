@@ -1,0 +1,118 @@
+import 'package:flutter/material.dart';
+
+import '../models/song.dart';
+
+const fallbackSeed = Color(0xFF7C4DFF);
+
+DynamicSchemeVariant variantFor(SongStyle style) => switch (style) {
+  SongStyle.vibrante => DynamicSchemeVariant.vibrant,
+  SongStyle.expresivo => DynamicSchemeVariant.expressive,
+  SongStyle.suave => DynamicSchemeVariant.tonalSpot,
+  SongStyle.neon => DynamicSchemeVariant.fidelity,
+  SongStyle.monocromo => DynamicSchemeVariant.monochrome,
+};
+
+final Map<String, ColorScheme> _cache = {};
+
+ColorScheme schemeFor({
+  required Color seed,
+  required SongStyle style,
+  required Brightness brightness,
+}) {
+  final key = '${seed.toARGB32()}-${style.name}-${brightness.name}';
+  return _cache.putIfAbsent(key, () {
+    var scheme = ColorScheme.fromSeed(
+      seedColor: seed,
+      brightness: brightness,
+      dynamicSchemeVariant: variantFor(style),
+    );
+    if (style == SongStyle.neon && brightness == Brightness.dark) {
+      // Deep black background with glowing accents.
+      scheme = scheme.copyWith(
+        surface: const Color(0xFF07070A),
+        surfaceContainerLowest: const Color(0xFF040406),
+        surfaceContainerLow: const Color(0xFF0D0D12),
+        surfaceContainer: const Color(0xFF121219),
+        surfaceContainerHigh: const Color(0xFF181822),
+        surfaceContainerHighest: const Color(0xFF20202C),
+        primary: seed,
+      );
+    }
+    return scheme;
+  });
+}
+
+ThemeData buildTheme(ColorScheme scheme) {
+  final base = ThemeData(
+    useMaterial3: true,
+    colorScheme: scheme,
+    brightness: scheme.brightness,
+    scaffoldBackgroundColor: scheme.surface,
+    splashFactory: InkSparkle.splashFactory,
+    visualDensity: VisualDensity.standard,
+  );
+  return base.copyWith(
+    textTheme: base.textTheme.copyWith(
+      headlineMedium: base.textTheme.headlineMedium?.copyWith(
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.5,
+      ),
+      headlineSmall: base.textTheme.headlineSmall?.copyWith(
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.3,
+      ),
+      titleLarge: base.textTheme.titleLarge?.copyWith(
+        fontWeight: FontWeight.w700,
+      ),
+      titleMedium: base.textTheme.titleMedium?.copyWith(
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+    appBarTheme: AppBarTheme(
+      backgroundColor: scheme.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      centerTitle: false,
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: scheme.surfaceContainer,
+      indicatorColor: scheme.primaryContainer,
+      height: 68,
+      labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
+    ),
+    sliderTheme: SliderThemeData(
+      trackHeight: 4,
+      activeTrackColor: scheme.primary,
+      inactiveTrackColor: scheme.onSurface.withValues(alpha: 0.15),
+      thumbColor: scheme.primary,
+      overlayShape: SliderComponentShape.noOverlay,
+      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+    ),
+    listTileTheme: const ListTileThemeData(
+      contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: scheme.surfaceContainerLow,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+    ),
+    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide.none,
+      ),
+    ),
+  );
+}
+
+String formatDuration(Duration d) {
+  final h = d.inHours;
+  final m = d.inMinutes.remainder(60);
+  final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+  return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$s' : '$m:$s';
+}

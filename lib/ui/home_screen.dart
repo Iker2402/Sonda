@@ -1,0 +1,280 @@
+import 'dart:io';
+
+import 'package:desktop_drop/desktop_drop.dart';
+import 'package:flutter/material.dart';
+
+import '../app_state.dart';
+import '../services/library_service.dart';
+import 'home_tab.dart';
+import 'playlists_screen.dart';
+import 'settings_screen.dart';
+import 'songs_tab.dart';
+import 'widgets/mini_player.dart';
+
+bool get isDesktop =>
+    Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  int _tab = 0;
+  bool _dragging = false;
+
+  static const _destinations = [
+    (Icons.home_outlined, Icons.home_rounded, 'Inicio'),
+    (Icons.music_note_outlined, Icons.music_note_rounded, 'Canciones'),
+    (Icons.queue_music_outlined, Icons.queue_music_rounded, 'Listas'),
+    (Icons.tune_outlined, Icons.tune_rounded, 'Ajustes'),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    player.lastError.addListener(_showError);
+  }
+
+  @override
+  void dispose() {
+    player.lastError.removeListener(_showError);
+    super.dispose();
+  }
+
+  void _showError() {
+    final msg = player.lastError.value;
+    if (msg == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final pages = [
+      HomeTab(onGoToSongs: () => setState(() => _tab = 1)),
+      const SongsTab(),
+      const PlaylistsScreen(),
+      const SettingsScreen(),
+    ];
+    final body = Column(
+      children: [
+        const _ImportBanner(),
+        Expanded(
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 220),
+            switchInCurve: Curves.easeOut,
+            child: KeyedSubtree(key: ValueKey(_tab), child: pages[_tab]),
+          ),
+        ),
+        const MiniPlayer(),
+      ],
+    );
+
+    Widget scaffold = Scaffold(
+      body: SafeArea(
+        bottom: false,
+        child: wide
+            ? Row(
+                children: [
+                  NavigationRail(
+                    selectedIndex: _tab,
+                    onDestinationSelected: (i) => setState(() => _tab = i),
+                    labelType: NavigationRailLabelType.all,
+                    groupAlignment: -0.85,
+                    leading: Padding(
+                      padding: const EdgeInsets.only(bottom: 16, top: 8),
+                      child: Icon(
+                        Icons.graphic_eq_rounded,
+                        size: 32,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                    destinations: [
+                      for (final d in _destinations)
+                        NavigationRailDestination(
+                          icon: Icon(d.$1),
+                          selectedIcon: Icon(d.$2),
+                          label: Text(d.$3),
+                        ),
+                    ],
+                  ),
+                  const VerticalDivider(width: 1),
+                  Expanded(child: body),
+                ],
+              )
+            : body,
+      ),
+      bottomNavigationBar: wide
+          ? null
+          : NavigationBar(
+              selectedIndex: _tab,
+              onDestinationSelected: (i) => setState(() => _tab = i),
+              destinations: [
+                for (final d in _destinations)
+                  NavigationDestination(
+                    icon: Icon(d.$1),
+                    selectedIcon: Icon(d.$2),
+                    label: d.$3,
+                  ),
+              ],
+            ),
+    );
+
+    if (isDesktop) {
+      // PC: drag songs or folders from the file explorer onto the window.
+      scaffold = DropTarget(
+        onDragEntered: (_) => setState(() => _dragging = true),
+        onDragExited: (_) => setState(() => _dragging = false),
+        onDragDone: (details) async {
+          setState(() => _dragging = false);
+          final paths = details.files.map((f) => f.path).toList();
+          await runImport(context, library.importPaths(paths));
+        },
+        child: Stack(
+          children: [
+            scaffold,
+            if (_dragging)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Container(
+                    color: Theme.of(context).colorScheme.primary
+                        .withValues(alpha: 0.18),
+                    alignment: Alignment.center,
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(28),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.file_download_rounded,
+                              size: 56,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                            const SizedBox(height: 12),
+                            const Text(
+                              'Suelta para importar',
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+    return scaffold;
+  }
+}
+
+class _ImportBanner extends StatelessWidget {
+  const _ImportBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<ImportProgress?>(
+      valueListenable: library.importProgress,
+      builder: (context, prog, _) {
+        if (prog == null) return const SizedBox.shrink();
+        final scheme = Theme.of(context).colorScheme;
+        return Material(
+          color: scheme.secondaryContainer,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Importando ${prog.done + 1} de ${prog.total}',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: scheme.onSecondaryContainer,
+                  ),
+                ),
+                Text(
+                  prog.current,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: scheme.onSecondaryContainer,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                LinearProgressIndicator(
+                  value: prog.total == 0 ? null : prog.done / prog.total,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Runs an import and shows a short summary.
+Future<void> runImport(BuildContext context, Future<ImportResult?> job) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    final r = await job;
+    if (r == null) return;
+    final parts = <String>[
+      if (r.added > 0) '${r.added} añadida${r.added == 1 ? '' : 's'}',
+      if (r.skipped > 0) '${r.skipped} ya estaba${r.skipped == 1 ? '' : 'n'}',
+      if (r.failed > 0) '${r.failed} con error',
+    ];
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(parts.isEmpty ? 'Nada que importar' : parts.join(' · ')),
+      ),
+    );
+  } catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text('No se pudo importar: $e')));
+  }
+}
+
+/// Bottom sheet with the import options.
+Future<void> showImportOptions(BuildContext context) {
+  return showModalBottomSheet(
+    context: context,
+    builder: (ctx) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.audio_file_rounded),
+            title: const Text('Elegir canciones'),
+            subtitle: const Text('mp3, m4a, flac, wav, ogg, mp4…'),
+            onTap: () {
+              Navigator.pop(ctx);
+              runImport(context, library.pickAndImport());
+            },
+          ),
+          if (isDesktop)
+            ListTile(
+              leading: const Icon(Icons.folder_open_rounded),
+              title: const Text('Importar una carpeta entera'),
+              subtitle: const Text(
+                'También puedes arrastrar archivos a la ventana',
+              ),
+              onTap: () {
+                Navigator.pop(ctx);
+                runImport(context, library.pickFolderAndImport());
+              },
+            ),
+        ],
+      ),
+    ),
+  );
+}
