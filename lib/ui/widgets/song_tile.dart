@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app_state.dart';
 import '../../models/song.dart';
 import '../song_editor.dart';
+import '../video_screen.dart';
 import '../theme.dart';
 import 'cover_art.dart';
 
@@ -71,13 +72,15 @@ class SongTile extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (song.isVideo)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 4),
-                      child: Icon(
+                    IconButton(
+                      tooltip: 'Ver vídeo',
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(
                         Icons.movie_outlined,
-                        size: 16,
+                        size: 20,
                         color: scheme.onSurfaceVariant,
                       ),
+                      onPressed: () => openVideo(context, song),
                     ),
                   if (song.favorite)
                     Icon(
@@ -132,6 +135,15 @@ Future<void> showSongActions(
                 ),
               ),
               const Divider(height: 8),
+              if (song.isVideo)
+                ListTile(
+                  leading: const Icon(Icons.movie_outlined),
+                  title: const Text('Ver vídeo'),
+                  onTap: () {
+                    close();
+                    openVideo(context, song);
+                  },
+                ),
               ListTile(
                 leading: const Icon(Icons.queue_play_next_rounded),
                 title: const Text('Reproducir a continuación'),

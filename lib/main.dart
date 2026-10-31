@@ -37,7 +37,7 @@ Future<void> main(List<String> args) async {
   );
   await player.restoreSession();
 
-  runApp(const MusicApp());
+  runApp(MusicApp(showSplash: settings.splashEnabled));
 
   // PC: "Abrir con…" / dragging files onto the .exe imports them.
   if ((Platform.isWindows || Platform.isLinux) && args.isNotEmpty) {

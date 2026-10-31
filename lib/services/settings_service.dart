@@ -22,6 +22,19 @@ class SettingsService extends ChangeNotifier {
     _prefs = await SharedPreferences.getInstance();
   }
 
+  /// Master volume 0.0-1.0 applied on top of the system volume.
+  double get masterVolume => _prefs.getDouble('masterVolume') ?? 0.7;
+  set masterVolume(double v) =>
+      _set(() => _prefs.setDouble('masterVolume', v.clamp(0.0, 1.0)));
+
+  /// Animated logo on start-up (max 3 s).
+  bool get splashEnabled => _prefs.getBool('splash') ?? true;
+  set splashEnabled(bool v) => _set(() => _prefs.setBool('splash', v));
+
+  /// Play a snippet of one of the user's songs during the start-up animation.
+  bool get splashSound => _prefs.getBool('splashSound') ?? true;
+  set splashSound(bool v) => _set(() => _prefs.setBool('splashSound', v));
+
   /// Crossfade length in seconds (0 = off, songs play back to back).
   double get crossfadeSeconds => _prefs.getDouble('crossfade') ?? 6;
   set crossfadeSeconds(double v) =>

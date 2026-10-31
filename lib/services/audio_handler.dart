@@ -57,6 +57,29 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
   final ValueNotifier<int> sleepTick = ValueNotifier(0);
 
   int get currentIndex => _index;
+
+  /// Effective player volume for a song: master volume x per-song volume.
+  double _gainFor(Song? s) =>
+      (settings.masterVolume * (s?.gain ?? 1.0)).clamp(0.0, 1.0);
+
+  /// Live master volume change (persisted by settings).
+  void setMasterVolume(double v) {
+    settings.masterVolume = v;
+    _applyVolumeNow();
+  }
+
+  /// Live per-song volume change (persisted in the library).
+  void setSongGain(Song s, double g) {
+    s.gain = g.clamp(0.0, 1.0);
+    library.update(s);
+    if (currentSong.value?.id == s.id) _applyVolumeNow();
+  }
+
+  void _applyVolumeNow() {
+    if (_fading) return; // the fade timer applies the new gain on its next tick
+    _player.setVolume(_gainFor(currentSong.value));
+  }
+
   bool get shuffleOn =>
       playbackState.value.shuffleMode == AudioServiceShuffleMode.all;
   AudioServiceRepeatMode get repeatMode => playbackState.value.repeatMode;
@@ -241,11 +264,11 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     const steps = 40;
     for (var s = steps; s >= 0; s--) {
       if (!p.playing) break;
-      await p.setVolume(s / steps);
+      await p.setVolume(_gainFor(currentSong.value) * s / steps);
       await Future<void>.delayed(const Duration(milliseconds: 200));
     }
     await p.pause();
-    await p.setVolume(1);
+    await p.setVolume(_gainFor(currentSong.value));
   }
 
   // ------------------------------------------------------------- AudioHandler overrides
@@ -397,7 +420,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     final other = _players[1 - _active];
     if (other.processingState != ProcessingState.idle) unawaited(other.stop());
     try {
-      await _player.setVolume(1);
+      await _player.setVolume(_gainFor(song));
       await _player.setAudioSource(_sourceFor(song), initialPosition: startAt);
       if (token != _loadToken) return;
       lastError.value = null;
@@ -432,6 +455,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     final toIdx = 1 - _active;
     final to = _players[toIdx];
     final song = _songs[i];
+    final fromSong = currentSong.value;
     try {
       await to.setVolume(0);
       await to.setSpeed(from.speed);
@@ -459,8 +483,8 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     _fadeTimer = Timer.periodic(const Duration(milliseconds: 50), (t) {
       final x = (sw.elapsedMilliseconds / totalMs).clamp(0.0, 1.0);
       // Equal-power curve: perceived loudness stays constant during the mix.
-      from.setVolume(cos(x * pi / 2));
-      to.setVolume(sin(x * pi / 2));
+      from.setVolume(cos(x * pi / 2) * _gainFor(fromSong));
+      to.setVolume(sin(x * pi / 2) * _gainFor(song));
       if (x >= 1) _completeFadeNow();
     });
     _broadcast();
@@ -475,9 +499,8 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     _fading = false;
     if (from != null && from != _player) {
       from.stop();
-      from.setVolume(1);
     }
-    _player.setVolume(1);
+    _player.setVolume(_gainFor(currentSong.value));
   }
 
   void _onCompleted() {

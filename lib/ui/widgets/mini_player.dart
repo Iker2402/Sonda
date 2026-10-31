@@ -121,30 +121,88 @@ class _MiniPlayerBar extends StatelessWidget {
                   ],
                 ),
               ),
-              StreamBuilder<Duration>(
-                stream: player.positionTicker,
-                initialData: player.position,
-                builder: (context, snap) {
-                  final pos = snap.data ?? Duration.zero;
-                  final dur = player.duration ?? song.duration;
-                  final v = dur.inMilliseconds <= 0
-                      ? 0.0
-                      : (pos.inMilliseconds / dur.inMilliseconds).clamp(
-                          0.0,
-                          1.0,
-                        );
-                  return LinearProgressIndicator(
-                    value: v,
-                    minHeight: 3,
-                    backgroundColor: scheme.onPrimaryContainer.withValues(
-                      alpha: 0.1,
-                    ),
-                    color: scheme.primary,
-                  );
-                },
-              ),
+              _ScrubBar(song: song),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Thin progress line that you can also grab and drag to seek, like a video.
+class _ScrubBar extends StatefulWidget {
+  const _ScrubBar({required this.song});
+  final Song song;
+
+  @override
+  State<_ScrubBar> createState() => _ScrubBarState();
+}
+
+class _ScrubBarState extends State<_ScrubBar> {
+  double? _dragFraction;
+
+  Duration get _total {
+    final d = player.duration ?? widget.song.duration;
+    return d.inMilliseconds <= 0 ? const Duration(seconds: 1) : d;
+  }
+
+  void _update(Offset local, double width) {
+    setState(() => _dragFraction = (local.dx / width).clamp(0.0, 1.0));
+  }
+
+  void _commit() {
+    final f = _dragFraction;
+    if (f == null) return;
+    player.seek(_total * f);
+    setState(() => _dragFraction = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return LayoutBuilder(
+      builder: (context, c) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: (d) => _update(d.localPosition, c.maxWidth),
+        onHorizontalDragUpdate: (d) => _update(d.localPosition, c.maxWidth),
+        onHorizontalDragEnd: (_) => _commit(),
+        onHorizontalDragCancel: () => setState(() => _dragFraction = null),
+        onTapDown: (d) => _update(d.localPosition, c.maxWidth),
+        onTapUp: (_) => _commit(),
+        child: StreamBuilder<Duration>(
+          stream: player.positionTicker,
+          initialData: player.position,
+          builder: (context, snap) {
+            final pos = snap.data ?? Duration.zero;
+            final v =
+                _dragFraction ??
+                (pos.inMilliseconds / _total.inMilliseconds).clamp(0.0, 1.0);
+            final dragging = _dragFraction != null;
+            return SizedBox(
+              height: 14,
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 120),
+                  height: dragging ? 6 : 3,
+                  child: Stack(
+                    children: [
+                      Container(
+                        color: scheme.onPrimaryContainer.withValues(
+                          alpha: 0.12,
+                        ),
+                      ),
+                      FractionallySizedBox(
+                        widthFactor: v,
+                        child: Container(color: scheme.primary),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );

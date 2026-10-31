@@ -278,6 +278,8 @@ class LibraryService extends ChangeNotifier {
         seedColor: meta.seedColor,
         addedAt: DateTime.now().millisecondsSinceEpoch,
         sourceKey: key,
+        year: meta.year,
+        genre: meta.genre,
       );
       // Lyrics: embedded tag, or a .lrc/.txt next to the original file.
       String? lyrics = meta.lyrics;
@@ -375,6 +377,54 @@ class LibraryService extends ChangeNotifier {
     update(s);
     if (old != null) _deleteQuietly(old);
     return true;
+  }
+
+  /// Reads the file's tags again and fills in title, artist, album, year,
+  /// genre and (if the song has none) the cover. Returns what changed.
+  Future<String> rereadTags(Song s) async {
+    final meta = await processMediaFile(
+      mediaPath: musicPath(s),
+      coversDir: coversDir.path,
+      id: s.id,
+    );
+    final changed = <String>[];
+    if (meta.title != null && meta.title != s.title) {
+      s.title = meta.title!;
+      changed.add('título');
+    }
+    if (meta.artist != null && meta.artist != s.artist) {
+      s.artist = meta.artist!;
+      changed.add('artista');
+    }
+    if (meta.album != null && meta.album != s.album) {
+      s.album = meta.album!;
+      changed.add('álbum');
+    }
+    if (meta.year != null && meta.year != s.year) {
+      s.year = meta.year;
+      changed.add('año');
+    }
+    if (meta.genre != null && meta.genre != s.genre) {
+      s.genre = meta.genre;
+      changed.add('género');
+    }
+    if (meta.coverFile != null) {
+      if (s.coverFile == null) {
+        s.coverFile = meta.coverFile;
+        s.seedColor = meta.seedColor;
+        changed.add('portada');
+      } else {
+        _deleteQuietly(p.join(coversDir.path, meta.coverFile!));
+      }
+    }
+    if (meta.lyrics != null && s.lyricsFile == null) {
+      await saveLyrics(s, meta.lyrics!);
+      changed.add('letra');
+    }
+    update(s);
+    return changed.isEmpty
+        ? 'El archivo no tiene más datos que los que ya hay'
+        : 'Actualizado: ${changed.join(', ')}';
   }
 
   Future<bool> pickCover(Song s) async {

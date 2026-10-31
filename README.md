@@ -15,11 +15,15 @@ Reproductor de música propio, **100 % offline**, ligero y muy personalizable. U
 - **Tema dinámico**: toda la app toma el color de la portada de lo que suena, con fondo animado en el reproductor. Cada canción puede tener su propio color y estilo (Vibrante, Expresivo, Suave, Neón o Monocromo).
 - **Letras** sincronizadas (.lrc) que se resaltan al ritmo de la canción (tócalas para saltar a esa parte), o letra en texto. Incluye un modo para **sincronizar tú mismo** una letra tocando al empezar cada línea.
 - Favoritas, listas con portada propia, cola editable, aleatorio, repetir, búsqueda sin tildes, ordenar por más escuchadas, temporizador de apagado con fundido, velocidad de reproducción y "saltar silencios" (Android).
+- **Volumen general** y **volumen por canción** (se guardan), para nivelar las que suenan demasiado fuerte.
+- **Vídeo**: los mp4 se escuchan como audio por defecto (menos batería) y con el botón de vídeo se ven a pantalla completa, continuando por donde iba la canción.
+- **Logo animado al abrir** (3 s, desactivable): las notas forman la S de Sonda mientras suena un trocito de una canción tuya.
+- En PC: barra de avance arrastrable como en YouTube, atajos de teclado (espacio, ← → 5 s, ↑ ↓ volumen, N/P siguiente/anterior, M silencio).
 - Recuerda la cola y el punto donde lo dejaste.
 
 ### Sobre los mp4
 
-Se reproduce el **audio** del mp4 con su calidad original, así gasta muy poca batería. Ver el vídeo es una de las siguientes mejoras.
+Por defecto se reproduce solo el **audio** del mp4 con su calidad original, así gasta muy poca batería. Con el botón de vídeo (en la lista o en el reproductor) se ve la imagen a pantalla completa.
 
 ## Descargar
 
@@ -58,6 +62,5 @@ Estructura:
 ## Próximas ideas
 
 - Transcripción automática de letras con Whisper en la versión de PC, que luego pasan al móvil.
-- Ver el vídeo de los mp4.
 - Sincronizar la biblioteca entre PC y móvil.
 - Ecualizador.

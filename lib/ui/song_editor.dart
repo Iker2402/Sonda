@@ -19,6 +19,10 @@ class _SongEditorState extends State<SongEditor> {
   late final _title = TextEditingController(text: widget.song.title);
   late final _artist = TextEditingController(text: widget.song.artist);
   late final _album = TextEditingController(text: widget.song.album);
+  late final _year = TextEditingController(
+    text: widget.song.year?.toString() ?? '',
+  );
+  late final _genre = TextEditingController(text: widget.song.genre ?? '');
   bool _busy = false;
 
   static const _swatches = [
@@ -43,6 +47,8 @@ class _SongEditorState extends State<SongEditor> {
     _title.dispose();
     _artist.dispose();
     _album.dispose();
+    _year.dispose();
+    _genre.dispose();
     super.dispose();
   }
 
@@ -52,6 +58,9 @@ class _SongEditorState extends State<SongEditor> {
     if (t.isNotEmpty) song.title = t;
     song.artist = a.isEmpty ? 'Artista desconocido' : a;
     song.album = _album.text.trim();
+    song.year = int.tryParse(_year.text.trim());
+    final g = _genre.text.trim();
+    song.genre = g.isEmpty ? null : g;
     library.update(song);
     if (player.currentSong.value?.id == song.id) player.refreshCurrent();
   }
@@ -147,6 +156,56 @@ class _SongEditorState extends State<SongEditor> {
                     controller: _album,
                     decoration: const InputDecoration(labelText: 'Álbum'),
                   ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      SizedBox(
+                        width: 110,
+                        child: TextField(
+                          controller: _year,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'Año'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextField(
+                          controller: _genre,
+                          decoration: const InputDecoration(
+                            labelText: 'Género',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _busy
+                          ? null
+                          : () async {
+                              final messenger = ScaffoldMessenger.of(context);
+                              setState(() => _busy = true);
+                              final msg = await library.rereadTags(song);
+                              if (!mounted) return;
+                              _title.text = song.title;
+                              _artist.text = song.artist;
+                              _album.text = song.album;
+                              _year.text = song.year?.toString() ?? '';
+                              _genre.text = song.genre ?? '';
+                              setState(() => _busy = false);
+                              if (player.currentSong.value?.id == song.id) {
+                                player.refreshCurrent();
+                              }
+                              messenger.showSnackBar(
+                                SnackBar(content: Text(msg)),
+                              );
+                            },
+                      icon: const Icon(Icons.sync_rounded),
+                      label: const Text('Volver a leer los datos del archivo'),
+                    ),
+                  ),
                   const SizedBox(height: 28),
                   Text('Color', style: theme.textTheme.titleMedium),
                   const SizedBox(height: 4),
@@ -210,6 +269,35 @@ class _SongEditorState extends State<SongEditor> {
                     ],
                   ),
                   const SizedBox(height: 28),
+                  Text(
+                    'Volumen de esta canción',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  Row(
+                    children: [
+                      const Icon(Icons.volume_down_rounded),
+                      Expanded(
+                        child: Slider(
+                          value: song.gain,
+                          max: 1,
+                          divisions: 20,
+                          label: '${(song.gain * 100).round()} %',
+                          onChanged: (v) {
+                            player.setSongGain(song, v);
+                            setState(() {});
+                          },
+                        ),
+                      ),
+                      SizedBox(
+                        width: 44,
+                        child: Text(
+                          '${(song.gain * 100).round()} %',
+                          textAlign: TextAlign.end,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
                   Text('Letra', style: theme.textTheme.titleMedium),
                   const SizedBox(height: 8),
                   ListTile(

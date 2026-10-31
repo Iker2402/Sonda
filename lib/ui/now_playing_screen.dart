@@ -9,6 +9,7 @@ import '../models/song.dart';
 import 'lyrics_view.dart';
 import 'player_sheets.dart';
 import 'song_editor.dart';
+import 'video_screen.dart';
 import 'theme.dart';
 import 'widgets/cover_art.dart';
 
@@ -138,6 +139,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
             const _Controls(),
             const SizedBox(height: 8),
             _BottomActions(
+              song: song,
               lyricsOn: _showLyrics,
               showLyricsButton: !wide,
               onLyrics: () => setState(() => _showLyrics = !_showLyrics),
@@ -448,15 +450,30 @@ class _SeekBarState extends State<_SeekBar> {
         return Column(
           children: [
             SizedBox(
-              height: 24,
-              child: Slider(
-                value: value.clamp(0.0, total),
-                max: total,
-                onChanged: (v) => setState(() => _drag = v),
-                onChangeEnd: (v) {
-                  player.seek(Duration(milliseconds: v.round()));
-                  setState(() => _drag = null);
-                },
+              height: 28,
+              child: SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: _drag != null ? 8 : 4,
+                  thumbShape: RoundSliderThumbShape(
+                    enabledThumbRadius: _drag != null ? 10 : 7,
+                  ),
+                  showValueIndicator: ShowValueIndicator.onDrag,
+                  valueIndicatorTextStyle: TextStyle(
+                    color: Theme.of(context).colorScheme.onPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                child: Slider(
+                  value: value.clamp(0.0, total),
+                  max: total,
+                  label: formatDuration(Duration(milliseconds: value.round())),
+                  onChangeStart: (v) => setState(() => _drag = v),
+                  onChanged: (v) => setState(() => _drag = v),
+                  onChangeEnd: (v) {
+                    player.seek(Duration(milliseconds: v.round()));
+                    setState(() => _drag = null);
+                  },
+                ),
               ),
             ),
             const SizedBox(height: 6),
@@ -582,10 +599,12 @@ class _Controls extends StatelessWidget {
 
 class _BottomActions extends StatelessWidget {
   const _BottomActions({
+    required this.song,
     required this.lyricsOn,
     required this.onLyrics,
     required this.showLyricsButton,
   });
+  final Song song;
   final bool lyricsOn;
   final bool showLyricsButton;
   final VoidCallback onLyrics;
@@ -620,6 +639,17 @@ class _BottomActions extends StatelessWidget {
             );
           },
         ),
+        IconButton(
+          tooltip: 'Volumen',
+          icon: const Icon(Icons.volume_up_rounded),
+          onPressed: () => showVolumeSheet(context),
+        ),
+        if (song.isVideo)
+          IconButton(
+            tooltip: 'Ver vídeo',
+            icon: const Icon(Icons.movie_outlined),
+            onPressed: () => openVideo(context, song),
+          ),
         IconButton(
           tooltip: 'Fundido y velocidad',
           icon: const Icon(Icons.tune_rounded),

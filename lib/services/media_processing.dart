@@ -18,8 +18,12 @@ class ProcessedMedia {
     this.coverFile,
     this.seedColor,
     this.lyrics,
+    this.year,
+    this.genre,
   });
   final String? title;
+  final int? year;
+  final String? genre;
   final String? artist;
   final String? album;
   final int? durationMs;
@@ -71,6 +75,8 @@ Future<ProcessedMedia> processMediaFile({
       coverFile: cover?.fileName,
       seedColor: cover?.seedColor,
       lyrics: clean(meta?.lyrics),
+      year: meta?.year?.year,
+      genre: clean(meta?.genres.firstOrNull),
     );
   });
 }

@@ -248,3 +248,92 @@ Future<void> showQueueSheet(BuildContext context) {
     ),
   );
 }
+
+Future<void> showVolumeSheet(BuildContext context) {
+  return showModalBottomSheet(
+    context: context,
+    builder: (ctx) => ListenableBuilder(
+      listenable: Listenable.merge([settings, player.currentSong]),
+      builder: (ctx, _) {
+        final song = player.currentSong.value;
+        final master = settings.masterVolume;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Volumen',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 12),
+                Text('General: ${(master * 100).round()} %'),
+                Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Silenciar',
+                      icon: Icon(
+                        master == 0
+                            ? Icons.volume_off_rounded
+                            : Icons.volume_down_rounded,
+                      ),
+                      onPressed: () =>
+                          player.setMasterVolume(master == 0 ? 0.7 : 0),
+                    ),
+                    Expanded(
+                      child: Slider(
+                        value: master,
+                        max: 1,
+                        divisions: 50,
+                        label: '${(master * 100).round()} %',
+                        onChanged: player.setMasterVolume,
+                      ),
+                    ),
+                    const Icon(Icons.volume_up_rounded),
+                  ],
+                ),
+                if (song != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    '"${song.title}": ${(song.gain * 100).round()} %',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Row(
+                    children: [
+                      const SizedBox(width: 48),
+                      Expanded(
+                        child: Slider(
+                          value: song.gain,
+                          max: 1,
+                          divisions: 20,
+                          label: '${(song.gain * 100).round()} %',
+                          onChanged: (v) => player.setSongGain(song, v),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: song.gain == 1
+                            ? null
+                            : () => player.setSongGain(song, 1),
+                        child: const Text('100 %'),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    'El volumen de cada canción se guarda. Baja el de las que suenan demasiado fuerte.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}

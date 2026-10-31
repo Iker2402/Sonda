@@ -25,6 +25,23 @@ class SettingsScreen extends StatelessWidget {
             ),
             const _Section('Reproducción'),
             ListTile(
+              leading: const Icon(Icons.volume_up_rounded),
+              title: const Text('Volumen general'),
+              subtitle: Text(
+                '${(settings.masterVolume * 100).round()} %. Cada canción tiene además su propio volumen en el reproductor.',
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Slider(
+                value: settings.masterVolume,
+                max: 1,
+                divisions: 20,
+                label: '${(settings.masterVolume * 100).round()} %',
+                onChanged: player.setMasterVolume,
+              ),
+            ),
+            ListTile(
               leading: const Icon(Icons.join_inner_rounded),
               title: const Text('Fundido entre canciones'),
               subtitle: Text(
@@ -61,6 +78,21 @@ class SettingsScreen extends StatelessWidget {
                 onChanged: (v) => settings.skipSilence = v,
               ),
             const _Section('Apariencia'),
+            SwitchListTile(
+              secondary: const Icon(Icons.animation_rounded),
+              title: const Text('Logo animado al abrir'),
+              subtitle: const Text('Las notas forman la S de Sonda (3 s)'),
+              value: settings.splashEnabled,
+              onChanged: (v) => settings.splashEnabled = v,
+            ),
+            SwitchListTile(
+              secondary: const Icon(Icons.music_note_outlined),
+              title: const Text('Con un trocito de una canción tuya'),
+              value: settings.splashSound,
+              onChanged: settings.splashEnabled
+                  ? (v) => settings.splashSound = v
+                  : null,
+            ),
             SwitchListTile(
               secondary: const Icon(Icons.palette_outlined),
               title: const Text('Colores según la canción'),

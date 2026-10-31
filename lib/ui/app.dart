@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../models/song.dart';
 import 'home_screen.dart';
+import 'splash_screen.dart';
 import 'theme.dart';
 
 class MusicApp extends StatelessWidget {
-  const MusicApp({super.key});
+  const MusicApp({super.key, this.showSplash = false});
+  final bool showSplash;
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +33,9 @@ class MusicApp extends StatelessWidget {
           darkTheme: buildTheme(
             schemeFor(seed: seed, style: style, brightness: Brightness.dark),
           ),
-          home: const HomeScreen(),
+          home: showSplash
+              ? const SplashGate(child: HomeScreen())
+              : const HomeScreen(),
         );
       },
     );

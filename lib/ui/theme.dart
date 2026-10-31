@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../models/song.dart';
 
-const fallbackSeed = Color(0xFF7C4DFF);
+const fallbackSeed = Color(0xFF9D6BFF);
+
+/// Sonda's identity colour: every dark surface is tinted with it.
+const sondaPurple = Color(0xFF3B1E6E);
 
 DynamicSchemeVariant variantFor(SongStyle style) => switch (style) {
   SongStyle.vibrante => DynamicSchemeVariant.vibrant,
@@ -26,6 +29,18 @@ ColorScheme schemeFor({
       brightness: brightness,
       dynamicSchemeVariant: variantFor(style),
     );
+    if (brightness == Brightness.dark && style != SongStyle.neon) {
+      Color tint(Color c, double amount) =>
+          Color.alphaBlend(sondaPurple.withValues(alpha: amount), c);
+      scheme = scheme.copyWith(
+        surface: tint(const Color(0xFF0E0A16), 0.35),
+        surfaceContainerLowest: tint(const Color(0xFF07050C), 0.3),
+        surfaceContainerLow: tint(const Color(0xFF14101E), 0.35),
+        surfaceContainer: tint(const Color(0xFF1A1526), 0.35),
+        surfaceContainerHigh: tint(const Color(0xFF221C30), 0.35),
+        surfaceContainerHighest: tint(const Color(0xFF2B2439), 0.35),
+      );
+    }
     if (style == SongStyle.neon && brightness == Brightness.dark) {
       // Deep black background with glowing accents.
       scheme = scheme.copyWith(

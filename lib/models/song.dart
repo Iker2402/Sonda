@@ -44,6 +44,9 @@ class Song {
     this.playCount = 0,
     this.lastPlayedAt = 0,
     this.sourceKey,
+    this.gain = 1.0,
+    this.year,
+    this.genre,
   });
 
   final String id;
@@ -77,6 +80,11 @@ class Song {
 
   /// "originalName|size" used to avoid importing the same file twice.
   final String? sourceKey;
+
+  /// Per-song volume, 0.0-1.0 (multiplied by the master volume).
+  double gain;
+  int? year;
+  String? genre;
 
   bool get isVideo =>
       videoExtensions.contains(p.extension(fileName).toLowerCase());
@@ -147,6 +155,9 @@ class Song {
     'lastPlayedAt': lastPlayedAt,
     'addedAt': addedAt,
     'sourceKey': sourceKey,
+    'gain': gain,
+    'year': year,
+    'genre': genre,
   };
 
   factory Song.fromJson(Map<String, dynamic> j) => Song(
@@ -166,6 +177,9 @@ class Song {
     lastPlayedAt: j['lastPlayedAt'] as int? ?? 0,
     addedAt: j['addedAt'] as int? ?? 0,
     sourceKey: j['sourceKey'] as String?,
+    gain: ((j['gain'] as num?)?.toDouble() ?? 1.0).clamp(0.0, 1.0),
+    year: j['year'] as int?,
+    genre: j['genre'] as String?,
   );
 }
 

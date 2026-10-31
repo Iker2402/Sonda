@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app_state.dart';
 import '../services/library_service.dart';
@@ -42,6 +43,39 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     player.lastError.removeListener(_showError);
     super.dispose();
+  }
+
+  KeyEventResult _handleKey(KeyEvent e) {
+    if (e is KeyUpEvent) return KeyEventResult.ignored;
+    final focused = FocusManager.instance.primaryFocus?.context;
+    if (focused?.findAncestorWidgetOfExactType<EditableText>() != null) {
+      return KeyEventResult.ignored;
+    }
+    final k = e.logicalKey;
+    if (k == LogicalKeyboardKey.space ||
+        k == LogicalKeyboardKey.mediaPlayPause) {
+      player.togglePlay();
+    } else if (k == LogicalKeyboardKey.arrowRight) {
+      player.seek(player.position + const Duration(seconds: 5));
+    } else if (k == LogicalKeyboardKey.arrowLeft) {
+      final p = player.position - const Duration(seconds: 5);
+      player.seek(p < Duration.zero ? Duration.zero : p);
+    } else if (k == LogicalKeyboardKey.arrowUp) {
+      player.setMasterVolume((settings.masterVolume + 0.05).clamp(0.0, 1.0));
+    } else if (k == LogicalKeyboardKey.arrowDown) {
+      player.setMasterVolume((settings.masterVolume - 0.05).clamp(0.0, 1.0));
+    } else if (k == LogicalKeyboardKey.keyN ||
+        k == LogicalKeyboardKey.mediaTrackNext) {
+      player.skipToNext();
+    } else if (k == LogicalKeyboardKey.keyP ||
+        k == LogicalKeyboardKey.mediaTrackPrevious) {
+      player.skipToPrevious();
+    } else if (k == LogicalKeyboardKey.keyM) {
+      player.setMasterVolume(settings.masterVolume == 0 ? 0.7 : 0);
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
   }
 
   void _showError() {
@@ -124,6 +158,12 @@ class _HomeScreenState extends State<HomeScreen> {
     );
 
     if (isDesktop) {
+      // PC: keyboard shortcuts (space, arrows, N/P, M) unless typing in a field.
+      scaffold = Focus(
+        autofocus: true,
+        onKeyEvent: (_, e) => _handleKey(e),
+        child: scaffold,
+      );
       // PC: drag songs or folders from the file explorer onto the window.
       scaffold = DropTarget(
         onDragEntered: (_) => setState(() => _dragging = true),
