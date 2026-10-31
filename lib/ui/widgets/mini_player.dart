@@ -33,7 +33,7 @@ class _MiniPlayerBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+      padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
       child: GestureDetector(
         onTap: () => openNowPlaying(context),
         onVerticalDragEnd: (d) {

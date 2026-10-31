@@ -12,6 +12,7 @@ import '../models/song.dart';
 import 'media_processing.dart';
 import 'pcm_decoder.dart';
 import 'spectrum.dart';
+import 'video_frames.dart';
 import 'settings_service.dart';
 
 class ImportProgress {
@@ -355,6 +356,14 @@ class LibraryService extends ChangeNotifier {
         year: meta.year,
         genre: meta.genre,
       );
+      // Videos without artwork: the most colourful frame becomes the cover.
+      if (song.coverFile == null && song.isVideo) {
+        final cover = await _coverFromVideo(id, dest.path);
+        if (cover != null) {
+          song.coverFile = cover.fileName;
+          song.seedColor = cover.seedColor;
+        }
+      }
       // Lyrics: embedded tag, or a .lrc/.txt next to the original file.
       String? lyrics = meta.lyrics;
       final siblingBase = src.localPathWithoutExtension;
@@ -411,6 +420,62 @@ class LibraryService extends ChangeNotifier {
 
   String _newId() =>
       '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}${_rand.nextInt(1 << 20).toRadixString(36)}';
+
+  Future<CoverResult?> _coverFromVideo(String id, String path) async {
+    final frames = await VideoFrames.grab(path);
+    if (frames.isEmpty) return null;
+    try {
+      return await coverFromVideoFrames(
+        frames: frames,
+        coversDir: coversDir.path,
+        id: id,
+      );
+    } catch (e) {
+      debugPrint('cover from video: $e');
+      return null;
+    }
+  }
+
+  /// Replaces the cover of a video with its most colourful frame.
+  Future<bool> coverFromVideo(Song s) async {
+    if (!s.isVideo) return false;
+    final res = await _coverFromVideo(s.id, musicPath(s));
+    if (res == null) return false;
+    final old = coverPath(s);
+    s.coverFile = res.fileName;
+    s.seedColor = res.seedColor;
+    update(s);
+    if (old != null) _deleteQuietly(old);
+    return true;
+  }
+
+  bool _videoCoversRunning = false;
+
+  /// Gives a cover to the videos imported before covers came from frames.
+  /// Each video is tried once (remembered in the settings).
+  Future<void> scheduleVideoCovers() async {
+    if (_videoCoversRunning) return;
+    _videoCoversRunning = true;
+    try {
+      final tried = settings.videoCoverTried.toSet();
+      final pending = _songs.values
+          .where(
+            (s) => s.isVideo && s.coverFile == null && !tried.contains(s.id),
+          )
+          .toList();
+      for (final s in pending) {
+        tried.add(s.id);
+        settings.videoCoverTried = tried.toList();
+        await coverFromVideo(s);
+        onCoverChanged?.call(s);
+      }
+    } finally {
+      _videoCoversRunning = false;
+    }
+  }
+
+  /// Lets the player refresh the notification artwork after a new cover.
+  void Function(Song song)? onCoverChanged;
 
   // ---------------------------------------------------------------- edits
 

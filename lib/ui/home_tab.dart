@@ -1,5 +1,3 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
@@ -7,7 +5,6 @@ import '../models/song.dart';
 import 'home_screen.dart';
 import 'playlists_screen.dart';
 import 'widgets/cover_art.dart';
-import 'widgets/now_playing_video.dart';
 import 'widgets/spectrum_bars.dart';
 import 'widgets/song_tile.dart';
 
@@ -26,7 +23,7 @@ class HomeTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([library, settings]),
+      listenable: library,
       builder: (context, _) {
         if (library.count == 0) return const EmptyLibrary();
         final theme = Theme.of(context);
@@ -138,27 +135,6 @@ class HomeTab extends StatelessWidget {
         );
         return Stack(
           children: [
-            // The video that is playing, as a tinted and blurred backdrop.
-            if (settings.animatedBackground)
-              Positioned.fill(
-                child: ValueListenableBuilder<Song?>(
-                  valueListenable: player.currentSong,
-                  builder: (context, current, _) {
-                    final video = current != null && current.isVideo
-                        ? current
-                        : null;
-                    return AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 700),
-                      child: video == null
-                          ? const SizedBox.shrink(key: ValueKey('sin-video'))
-                          : _VideoBackdrop(
-                              key: ValueKey(video.id),
-                              song: video,
-                            ),
-                    );
-                  },
-                ),
-              ),
             // Subtle real-spectrum bars behind the page while music plays.
             Positioned(
               left: 0,
@@ -261,50 +237,6 @@ class _ContinueRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       SliverToBoxAdapter(child: _Carousel(songs: songs));
-}
-
-/// The playing video behind the whole page: cover-cropped to the centre
-/// (no black bars on a phone), softly blurred and tinted with the app's
-/// own purple so the content on top stays readable.
-class _VideoBackdrop extends StatelessWidget {
-  const _VideoBackdrop({super.key, required this.song});
-  final Song song;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final tint = scheme.surface;
-    return IgnorePointer(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          ImageFiltered(
-            imageFilter: ui.ImageFilter.blur(
-              sigmaX: 9,
-              sigmaY: 9,
-              tileMode: TileMode.clamp,
-            ),
-            child: NowPlayingVideo(song: song, decorative: true),
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  tint.withValues(alpha: 0.8),
-                  tint.withValues(alpha: 0.64),
-                  tint.withValues(alpha: 0.68),
-                  tint.withValues(alpha: 0.88),
-                ],
-                stops: const [0, 0.3, 0.7, 1],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _Carousel extends StatelessWidget {

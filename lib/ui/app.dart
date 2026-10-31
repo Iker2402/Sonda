@@ -5,6 +5,7 @@ import '../models/song.dart';
 import 'home_screen.dart';
 import 'splash_screen.dart';
 import 'theme.dart';
+import 'widgets/video_backdrop.dart';
 
 class MusicApp extends StatelessWidget {
   const MusicApp({super.key, this.showSplash = false});
@@ -23,6 +24,7 @@ class MusicApp extends StatelessWidget {
             : SongStyle.vibrante;
         return MaterialApp(
           title: 'Sonda',
+          navigatorObservers: [coverWatcher],
           debugShowCheckedModeBanner: false,
           themeMode: settings.themeMode,
           themeAnimationDuration: const Duration(milliseconds: 600),

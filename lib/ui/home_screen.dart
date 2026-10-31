@@ -13,6 +13,8 @@ import 'settings_screen.dart';
 import 'songs_tab.dart';
 import 'whats_new.dart';
 import 'widgets/mini_player.dart';
+import 'widgets/sonda_logo.dart';
+import 'widgets/video_backdrop.dart';
 
 bool get isDesktop =>
     Platform.isWindows || Platform.isLinux || Platform.isMacOS;
@@ -113,24 +115,26 @@ class _HomeScreenState extends State<HomeScreen> {
       ],
     );
 
+    final scheme = Theme.of(context).colorScheme;
     Widget scaffold = Scaffold(
+      // The background (plain colour + playing video) is painted below.
+      backgroundColor: Colors.transparent,
       body: SafeArea(
         bottom: false,
         child: wide
             ? Row(
                 children: [
                   NavigationRail(
+                    backgroundColor: Colors.transparent,
+                    // Wide enough for "Canciones" without cutting it.
+                    minWidth: 88,
                     selectedIndex: _tab,
                     onDestinationSelected: (i) => setState(() => _tab = i),
                     labelType: NavigationRailLabelType.all,
                     groupAlignment: -0.85,
-                    leading: Padding(
-                      padding: const EdgeInsets.only(bottom: 16, top: 8),
-                      child: Icon(
-                        Icons.graphic_eq_rounded,
-                        size: 32,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
+                    leading: const Padding(
+                      padding: EdgeInsets.only(bottom: 12, top: 6),
+                      child: SondaLogo(size: 46),
                     ),
                     destinations: [
                       for (final d in _destinations)
@@ -141,7 +145,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                     ],
                   ),
-                  const VerticalDivider(width: 1),
+                  VerticalDivider(
+                    width: 1,
+                    color: scheme.outlineVariant.withValues(alpha: 0.35),
+                  ),
                   Expanded(child: body),
                 ],
               )
@@ -150,6 +157,7 @@ class _HomeScreenState extends State<HomeScreen> {
       bottomNavigationBar: wide
           ? null
           : NavigationBar(
+              backgroundColor: scheme.surfaceContainer.withValues(alpha: 0.9),
               selectedIndex: _tab,
               onDestinationSelected: (i) => setState(() => _tab = i),
               destinations: [
@@ -161,6 +169,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
               ],
             ),
+    );
+
+    // Plain background, then the playing video (except in Ajustes).
+    scaffold = Stack(
+      children: [
+        Positioned.fill(child: ColoredBox(color: scheme.surface)),
+        Positioned.fill(child: VideoBackdrop(active: _tab != 3)),
+        scaffold,
+      ],
     );
 
     if (isDesktop) {

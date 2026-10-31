@@ -3,6 +3,8 @@ package com.iker.sonda
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -11,6 +13,7 @@ import android.provider.Settings
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 
 // AudioServiceActivity keeps the Flutter engine alive for background playback.
@@ -46,8 +49,62 @@ class MainActivity : AudioServiceActivity() {
         result.success(mapOf("granted" to granted, "permanent" to permanent))
     }
 
+    /// Still frames spread from 10 % to 90 % of a video, as JPEG.
+    private fun grabFrames(input: String, count: Int): List<ByteArray> {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(input)
+            val durMs = retriever.extractMetadata(
+                MediaMetadataRetriever.METADATA_KEY_DURATION
+            )?.toLongOrNull() ?: 0L
+            val out = ArrayList<ByteArray>()
+            for (i in 0 until count) {
+                val f = 0.1 + 0.8 * (i + 0.5) / count
+                val us = (durMs * f * 1000).toLong()
+                val bmp: Bitmap = (if (Build.VERSION.SDK_INT >= 27)
+                    retriever.getScaledFrameAtTime(
+                        us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 960, 960
+                    )
+                else
+                    retriever.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ) ?: continue
+                val stream = ByteArrayOutputStream()
+                bmp.compress(Bitmap.CompressFormat.JPEG, 90, stream)
+                bmp.recycle()
+                out.add(stream.toByteArray())
+            }
+            return out
+        } finally {
+            try {
+                retriever.release()
+            } catch (e: Exception) {
+            }
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/media")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "frames") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val input = call.argument<String>("input")
+                val count = call.argument<Int>("count") ?: 8
+                if (input == null) {
+                    result.error("args", "input required", null)
+                    return@setMethodCallHandler
+                }
+                executor.execute {
+                    try {
+                        val frames = grabFrames(input, count)
+                        mainHandler.post { result.success(frames) }
+                    } catch (e: Exception) {
+                        mainHandler.post { result.error("frames", e.message, null) }
+                    }
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/downloads")
             .setMethodCallHandler { call, result ->
                 when (call.method) {

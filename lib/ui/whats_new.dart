@@ -6,6 +6,14 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.5.0': [
+    'El vídeo que suena se ve de fondo también en Canciones y Listas (en Ajustes no).',
+    'El logo de Sonda está arriba a la izquierda: sus barras se mueven con la música y se llena de morado unos segundos al cambiar de canción.',
+    'Windows: el icono de la ventana y de la barra de tareas es una S grande sin cuadrado, y también se anima con la música (se puede apagar en Ajustes).',
+    'Los mp4 sin portada usan como miniatura el fotograma más colorido del vídeo. En «Editar canción» puedes volver a sacarlo con «Fotograma del vídeo».',
+    'Arreglado: la franja de vídeo sin filtro a la izquierda y el margen de abajo, que ahora es igual que el de los lados.',
+    'PC: la ventana no se puede encoger hasta descolocarse, y en Ajustes se puede elegir si la música sigue al cerrarla.',
+  ],
   '1.4.1': [
     'El vídeo que suena ya no va en una caja: es el fondo de Inicio, teñido de morado y difuminado. En el móvil en vertical se recorta al centro, sin huecos.',
   ],

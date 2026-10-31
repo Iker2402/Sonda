@@ -75,6 +75,23 @@ class _SongEditorState extends State<SongEditor> {
     }
   }
 
+  Future<void> _coverFromVideo() async {
+    setState(() => _busy = true);
+    try {
+      final ok = await library.coverFromVideo(song);
+      if (player.currentSong.value?.id == song.id) player.refreshCurrent();
+      if (!ok && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No se pudo sacar un fotograma del vídeo'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   void _changed() {
     library.update(song);
     if (player.currentSong.value?.id == song.id) player.refreshCurrent();
@@ -123,6 +140,12 @@ class _SongEditorState extends State<SongEditor> {
                         icon: const Icon(Icons.image_rounded),
                         label: const Text('Cambiar portada'),
                       ),
+                      if (song.isVideo)
+                        OutlinedButton.icon(
+                          onPressed: _busy ? null : _coverFromVideo,
+                          icon: const Icon(Icons.movie_filter_rounded),
+                          label: const Text('Fotograma del vídeo'),
+                        ),
                       if (song.coverFile != null)
                         TextButton(
                           onPressed: () {

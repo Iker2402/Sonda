@@ -130,11 +130,36 @@ class SettingsScreen extends StatelessWidget {
             ),
             SwitchListTile(
               secondary: const Icon(Icons.blur_on_rounded),
-              title: const Text('Fondo animado en el reproductor'),
-              subtitle: const Text('Desactívalo para ahorrar aún más batería'),
+              title: const Text('Fondos animados'),
+              subtitle: const Text(
+                'El del reproductor y el vídeo que suena detrás de los menús. '
+                'Desactívalo para ahorrar aún más batería',
+              ),
               value: settings.animatedBackground,
               onChanged: (v) => settings.animatedBackground = v,
             ),
+            if (Platform.isWindows)
+              SwitchListTile(
+                secondary: const Icon(Icons.graphic_eq_rounded),
+                title: const Text('Icono animado en la barra de tareas'),
+                subtitle: const Text(
+                  'Las barras de la S siguen la música y se llena de morado '
+                  'al cambiar de canción',
+                ),
+                value: settings.animatedTaskbarIcon,
+                onChanged: (v) => settings.animatedTaskbarIcon = v,
+              ),
+            if (Platform.isWindows || Platform.isLinux || Platform.isMacOS)
+              SwitchListTile(
+                secondary: const Icon(Icons.close_fullscreen_rounded),
+                title: const Text('Seguir sonando al cerrar la ventana'),
+                subtitle: const Text(
+                  'Sonda se queda en la bandeja junto al reloj mientras suena '
+                  'música',
+                ),
+                value: settings.closeToTray,
+                onChanged: (v) => settings.closeToTray = v,
+              ),
             ListTile(
               leading: const Icon(Icons.style_outlined),
               title: const Text('Estilo visual por defecto'),

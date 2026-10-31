@@ -159,6 +159,17 @@ class SettingsService extends ChangeNotifier {
   String get whisperModel => _prefs.getString('whisperModel') ?? 'small';
   set whisperModel(String v) => _set(() => _prefs.setString('whisperModel', v));
 
+  /// Videos already tried for an automatic cover (ids).
+  List<String> get videoCoverTried =>
+      _prefs.getStringList('videoCoverTried') ?? const [];
+  set videoCoverTried(List<String> v) =>
+      _prefs.setStringList('videoCoverTried', v.take(2000).toList());
+
+  /// PC: the taskbar/window icon follows the music.
+  bool get animatedTaskbarIcon => _prefs.getBool('animatedTaskbarIcon') ?? true;
+  set animatedTaskbarIcon(bool v) =>
+      _set(() => _prefs.setBool('animatedTaskbarIcon', v));
+
   String? get lastSeenVersion => _prefs.getString('lastSeenVersion');
   set lastSeenVersion(String v) => _prefs.setString('lastSeenVersion', v);
 

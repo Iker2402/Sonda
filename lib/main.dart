@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
@@ -15,6 +16,7 @@ import 'services/settings_service.dart';
 import 'services/sync_service.dart';
 import 'services/whisper_service.dart';
 import 'ui/app.dart';
+import 'ui/widgets/sonda_logo.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -50,8 +52,12 @@ Future<void> main(List<String> args) async {
     ),
   );
   await player.restoreSession();
+  // The logo letter is rendered once and shared by the rail and the icon
+  // (not awaited: the logo simply shows its outline until it is ready).
+  unawaited(SondaGlyph.ensure());
   // Analyse songs imported before this version (one at a time, in background).
   Future<void>.delayed(const Duration(seconds: 8), library.scheduleAnalysis);
+  Future<void>.delayed(const Duration(seconds: 5), library.scheduleVideoCovers);
 
   runApp(MusicApp(showSplash: settings.splashEnabled));
 

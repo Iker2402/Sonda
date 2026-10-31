@@ -31,6 +31,9 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
         _applyVolumeNow(); // loudness is known now
       }
     };
+    library.onCoverChanged = (s) {
+      if (currentSong.value?.id == s.id) refreshCurrent();
+    };
     settings.addListener(_applySettings);
     _applySettings();
     _initSession();

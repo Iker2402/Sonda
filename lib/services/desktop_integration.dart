@@ -8,6 +8,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'audio_handler.dart';
 import 'settings_service.dart';
+import 'taskbar_icon.dart';
 
 /// PC niceties: media keys, tray icon (keep playing with the window closed)
 /// and remembering the window size and position.
@@ -20,6 +21,7 @@ class DesktopIntegration with TrayListener, WindowListener {
   static bool get supported =>
       Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
+  late final TaskbarIcon taskbarIcon = TaskbarIcon(player, settings);
   Timer? _boundsTimer;
   StreamSubscription<bool>? _playingSub;
   bool _quitting = false;
@@ -34,6 +36,12 @@ class DesktopIntegration with TrayListener, WindowListener {
   Future<void> init() async {
     if (!supported) return;
     windowManager.addListener(this);
+    try {
+      // Below this the layout gets cramped.
+      await windowManager.setMinimumSize(const Size(420, 560));
+    } catch (e) {
+      debugPrint('window min size: $e');
+    }
     await _restoreBounds();
     try {
       await windowManager.setPreventClose(true);
@@ -47,6 +55,13 @@ class DesktopIntegration with TrayListener, WindowListener {
         .map((s) => s.playing)
         .distinct()
         .listen((_) => _refreshTray());
+    if (TaskbarIcon.supported) {
+      try {
+        await taskbarIcon.init();
+      } catch (e) {
+        debugPrint('taskbar icon: $e');
+      }
+    }
   }
 
   // ---- Tray -----------------------------------------------------------
@@ -119,6 +134,7 @@ class DesktopIntegration with TrayListener, WindowListener {
 
   Future<void> showWindow() async {
     await windowManager.show();
+    taskbarIcon.setVisible(true);
     await windowManager.focus();
   }
 
@@ -186,6 +202,7 @@ class DesktopIntegration with TrayListener, WindowListener {
     if (settings.closeToTray && player.playing && !_quitting) {
       await _saveBounds();
       await windowManager.hide();
+      taskbarIcon.setVisible(false);
       return;
     }
     await quit();
@@ -208,6 +225,7 @@ class DesktopIntegration with TrayListener, WindowListener {
   }
 
   void dispose() {
+    taskbarIcon.dispose();
     _playingSub?.cancel();
     _boundsTimer?.cancel();
   }
