@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app_state.dart';
+import '../services/downloads_watcher.dart';
 import '../services/library_service.dart';
 import 'home_tab.dart';
 import 'playlists_screen.dart';
@@ -99,6 +100,7 @@ class _HomeScreenState extends State<HomeScreen> {
     ];
     final body = Column(
       children: [
+        const _DownloadsBanner(),
         const _ImportBanner(),
         Expanded(
           child: AnimatedSwitcher(
@@ -321,4 +323,133 @@ Future<void> showImportOptions(BuildContext context) {
       ),
     ),
   );
+}
+
+/// Android: new music in Downloads, or the one-time question to look there.
+class _DownloadsBanner extends StatelessWidget {
+  const _DownloadsBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    if (!DownloadsWatcher.supported) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: downloads,
+      builder: (context, _) {
+        final scheme = Theme.of(context).colorScheme;
+        Widget banner(
+          IconData icon,
+          String title,
+          String body,
+          List<Widget> actions,
+        ) {
+          return Material(
+            color: scheme.secondaryContainer,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(icon, size: 20, color: scheme.onSecondaryContainer),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: scheme.onSecondaryContainer,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 28, top: 2),
+                    child: Text(
+                      body,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: scheme.onSecondaryContainer,
+                      ),
+                    ),
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: actions,
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        if (downloads.needsPermission) {
+          if (downloads.permanentlyDenied) {
+            return banner(
+              Icons.download_rounded,
+              'Sin permiso para ver Descargas',
+              'Dale permiso a Sonda para leer tu música en los ajustes del sistema, o deja de vigilar la carpeta.',
+              [
+                TextButton(
+                  onPressed: downloads.turnOff,
+                  child: const Text('No vigilar'),
+                ),
+                FilledButton.tonal(
+                  onPressed: downloads.openSystemSettings,
+                  child: const Text('Abrir ajustes'),
+                ),
+              ],
+            );
+          }
+          return banner(
+            Icons.download_rounded,
+            '¿Buscar música nueva en Descargas?',
+            'Cuando descargues una canción o un vídeo, Sonda te avisará aquí para importarlo.',
+            [
+              TextButton(
+                onPressed: downloads.turnOff,
+                child: const Text('Ahora no'),
+              ),
+              FilledButton.tonal(
+                onPressed: () => downloads.scan(request: true),
+                child: const Text('Sí'),
+              ),
+            ],
+          );
+        }
+        final found = downloads.found;
+        if (found.isEmpty) return const SizedBox.shrink();
+        final n = found.length;
+        return banner(
+          Icons.download_done_rounded,
+          n == 1
+              ? 'Hay un archivo nuevo en Descargas'
+              : 'Hay $n archivos nuevos en Descargas',
+          found.take(3).map((e) => e.name).join(' · '),
+          [
+            TextButton(
+              onPressed: downloads.importing ? null : downloads.ignoreAll,
+              child: const Text('Ignorar'),
+            ),
+            FilledButton.tonalIcon(
+              onPressed: downloads.importing
+                  ? null
+                  : () => downloads.importAll(),
+              icon: downloads.importing
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.add_rounded),
+              label: Text(n == 1 ? 'Importar' : 'Importar todo'),
+            ),
+          ],
+        );
+      },
+    );
+  }
 }

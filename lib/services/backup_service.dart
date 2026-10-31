@@ -260,21 +260,6 @@ class BackupService {
       );
     }
     final data = jsonDecode(await index.readAsString()) as Map<String, dynamic>;
-    final sourceKeys = library.allSongs
-        .map((s) => s.sourceKey)
-        .whereType<String>()
-        .toSet();
-
-    Future<String?> take(String folder, String? name, Directory dest) async {
-      if (name == null) return null;
-      final src = File(p.join(tmp.path, folder, name));
-      if (!await src.exists()) return null;
-      final target = File(p.join(dest.path, name));
-      if (await target.exists()) return name;
-      await src.rename(target.path);
-      return name;
-    }
-
     for (final j in (data['songs'] as List? ?? const [])) {
       Song song;
       try {
@@ -283,69 +268,15 @@ class BackupService {
         summary.failed++;
         continue;
       }
-      final existing = library.byId(song.id);
-      if (existing != null) {
-        summary.alreadyThere++;
-        var changed = false;
-        if (song.favorite && !existing.favorite) {
-          existing.favorite = true;
-          changed = true;
-        }
-        if (existing.lyricsFile == null && song.lyricsFile != null) {
-          existing.lyricsFile = await take(
-            'letras',
-            song.lyricsFile,
-            library.lyricsDir,
-          );
-          changed = existing.lyricsFile != null;
-        }
-        if (existing.coverFile == null && song.coverFile != null) {
-          existing.coverFile = await take(
-            'portadas',
-            song.coverFile,
-            library.coversDir,
-          );
-          changed = changed || existing.coverFile != null;
-        }
-        if (changed) library.update(existing);
-        continue;
-      }
-      if (song.sourceKey != null && sourceKeys.contains(song.sourceKey)) {
-        summary.alreadyThere++;
-        continue;
-      }
-      final media = File(p.join(tmp.path, 'musica', song.fileName));
-      if (!await media.exists()) {
-        summary.failed++;
-        continue;
-      }
-      try {
-        await media.rename(library.musicPath(song));
-        song.coverFile = await take(
-          'portadas',
-          song.coverFile,
-          library.coversDir,
-        );
-        song.lyricsFile = await take(
-          'letras',
-          song.lyricsFile,
-          library.lyricsDir,
-        );
-        song.spectrumFile = await take(
-          'espectros',
-          song.spectrumFile,
-          library.spectrumDir,
-        );
-        if (song.spectrumFile == null) song.loudnessDb = null;
-        library.addRestored(song);
-        if (song.sourceKey != null) sourceKeys.add(song.sourceKey!);
-        summary.added++;
-      } catch (e) {
-        debugPrint('restore ${song.title}: $e');
-        summary.failed++;
+      switch (await mergeSongFrom(song, tmp)) {
+        case MergeOutcome.added:
+          summary.added++;
+        case MergeOutcome.alreadyThere:
+          summary.alreadyThere++;
+        case MergeOutcome.failed:
+          summary.failed++;
       }
     }
-
     for (final j in (data['playlists'] as List? ?? const [])) {
       Playlist pl;
       try {
@@ -353,27 +284,132 @@ class BackupService {
       } catch (_) {
         continue;
       }
-      final ids = pl.songIds.where((id) => library.byId(id) != null).toList();
-      final existing = library.playlists
-          .where((x) => x.id == pl.id)
-          .firstOrNull;
-      if (existing != null) {
-        final missing = ids.where((id) => !existing.songIds.contains(id));
-        if (missing.isNotEmpty) library.addToPlaylist(existing, missing);
-        continue;
-      }
-      pl.coverFile = await take('portadas', pl.coverFile, library.coversDir);
-      library.restorePlaylist(
-        Playlist(
-          id: pl.id,
-          name: pl.name,
-          songIds: ids,
-          coverFile: pl.coverFile,
-        ),
-      );
-      summary.playlists++;
+      if (await mergePlaylistFrom(pl, tmp)) summary.playlists++;
     }
     await library.saveNow();
     return summary;
   }
+
+  /// Moves a file from `staged/<folder>/<name>` into the library folder.
+  /// Returns the name when the library now has it, null otherwise.
+  Future<String?> _take(
+    Directory staged,
+    String folder,
+    String? name,
+    Directory dest,
+  ) async {
+    if (name == null) return null;
+    final target = File(p.join(dest.path, name));
+    if (await target.exists()) return name;
+    final src = File(p.join(staged.path, folder, name));
+    if (!await src.exists()) return null;
+    await src.rename(target.path);
+    return name;
+  }
+
+  /// Brings [song] into the library, taking its files from the matching
+  /// folders under [staged] (musica/, portadas/, letras/, espectros/).
+  /// A song already here (same id, or same original file) is not
+  /// duplicated: it only gains what it lacked (favourite, lyrics, cover).
+  Future<MergeOutcome> mergeSongFrom(Song song, Directory staged) async {
+    final existing =
+        library.byId(song.id) ??
+        (song.sourceKey == null
+            ? null
+            : library.allSongs
+                  .where((s) => s.sourceKey == song.sourceKey)
+                  .firstOrNull);
+    if (existing != null) {
+      var changed = false;
+      if (song.favorite && !existing.favorite) {
+        existing.favorite = true;
+        changed = true;
+      }
+      if (existing.lyricsFile == null && song.lyricsFile != null) {
+        final name = await _take(
+          staged,
+          'letras',
+          song.lyricsFile,
+          library.lyricsDir,
+        );
+        if (name != null && existing.id == song.id) {
+          existing.lyricsFile = name;
+          changed = true;
+        } else if (name != null) {
+          // Different id: keep the file under this song's id.
+          final renamed = '${existing.id}${p.extension(name)}';
+          await File(p.join(library.lyricsDir.path, name))
+              .rename(p.join(library.lyricsDir.path, renamed));
+          existing.lyricsFile = renamed;
+          changed = true;
+        }
+      }
+      if (existing.coverFile == null &&
+          song.coverFile != null &&
+          existing.id == song.id) {
+        existing.coverFile = await _take(
+          staged,
+          'portadas',
+          song.coverFile,
+          library.coversDir,
+        );
+        changed = changed || existing.coverFile != null;
+      }
+      if (changed) library.update(existing);
+      return MergeOutcome.alreadyThere;
+    }
+    final media = File(p.join(staged.path, 'musica', song.fileName));
+    if (!await media.exists()) return MergeOutcome.failed;
+    try {
+      await media.rename(library.musicPath(song));
+      song.coverFile = await _take(
+        staged,
+        'portadas',
+        song.coverFile,
+        library.coversDir,
+      );
+      song.lyricsFile = await _take(
+        staged,
+        'letras',
+        song.lyricsFile,
+        library.lyricsDir,
+      );
+      song.spectrumFile = await _take(
+        staged,
+        'espectros',
+        song.spectrumFile,
+        library.spectrumDir,
+      );
+      if (song.spectrumFile == null) song.loudnessDb = null;
+      library.addRestored(song);
+      return MergeOutcome.added;
+    } catch (e) {
+      debugPrint('merge ${song.title}: $e');
+      return MergeOutcome.failed;
+    }
+  }
+
+  /// Adds [pl] or completes the one with the same id. Only songs that exist
+  /// here are kept. Returns true when a new playlist was created.
+  Future<bool> mergePlaylistFrom(Playlist pl, Directory staged) async {
+    final ids = pl.songIds.where((id) => library.byId(id) != null).toList();
+    final existing = library.playlists.where((x) => x.id == pl.id).firstOrNull;
+    if (existing != null) {
+      final missing = ids.where((id) => !existing.songIds.contains(id));
+      if (missing.isNotEmpty) library.addToPlaylist(existing, missing);
+      return false;
+    }
+    final cover = await _take(
+      staged,
+      'portadas',
+      pl.coverFile,
+      library.coversDir,
+    );
+    library.restorePlaylist(
+      Playlist(id: pl.id, name: pl.name, songIds: ids, coverFile: cover),
+    );
+    return true;
+  }
 }
+
+enum MergeOutcome { added, alreadyThere, failed }

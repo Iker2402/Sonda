@@ -6,6 +6,11 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.4.0': [
+    'Móvil: Sonda avisa en Inicio cuando hay música o vídeos nuevos en Descargas y los importa con un toque (se puede apagar en Ajustes).',
+    'Sincronización por Wi-Fi entre el PC y el móvil, sin cables ni internet: abre «Sincronizar» en los dos y escribe el código. Se copian las canciones, letras, listas y favoritas que falten en cada uno.',
+    'PC: letras automáticas con Whisper. Desde el panel de letra (o para todas las canciones sin letra desde Ajustes). El modelo se descarga una sola vez.',
+  ],
   '1.3.0': [
     'Volumen uniforme: todas las canciones suenan al mismo nivel. Se puede desactivar en Ajustes.',
     'Ecualizador de cinco bandas con presets, desde el botón de sonido del reproductor.',

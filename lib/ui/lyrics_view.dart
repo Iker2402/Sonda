@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../models/song.dart';
+import '../services/whisper_service.dart';
 import '../utils/lrc.dart';
 import 'karaoke_screen.dart';
 import 'lyrics_editor.dart';
@@ -225,8 +226,142 @@ class _LyricsViewState extends State<LyricsView> {
                 ),
               ],
             ),
+            if (WhisperService.supported) ...[
+              const SizedBox(height: 18),
+              _WhisperButton(song: widget.song),
+            ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// PC: transcribe the song with Whisper, with the model download on the way.
+class _WhisperButton extends StatelessWidget {
+  const _WhisperButton({required this.song});
+  final Song song;
+
+  Future<void> _start(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (whisper.binaryPath == null) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Esta versión de Sonda no incluye Whisper.'),
+        ),
+      );
+      return;
+    }
+    final model = whisper.model;
+    if (!whisper.modelInstalled(model)) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: const Text('Descargar el modelo de Whisper'),
+          content: Text(
+            'La primera vez hay que descargar el modelo «${model.id}» (${model.sizeMb} MB). '
+            'Después las letras se generan en tu PC, sin internet. Puedes cambiar de modelo en Ajustes.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(d, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(d, true),
+              child: const Text('Descargar'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+      await whisper.downloadModel(model);
+      if (!whisper.modelInstalled(model)) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(whisper.downloadError ?? 'Descarga cancelada'),
+          ),
+        );
+        return;
+      }
+    }
+    try {
+      await whisper.transcribe(song);
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListenableBuilder(
+      listenable: whisper,
+      builder: (context, _) {
+        if (whisper.downloadingId != null) {
+          return _progress(
+            theme,
+            'Descargando el modelo «${whisper.downloadingId}»',
+            whisper.downloadProgress,
+            whisper.cancelDownload,
+          );
+        }
+        if (whisper.currentSongId == song.id) {
+          return _progress(
+            theme,
+            whisper.stage,
+            whisper.transcribeProgress,
+            whisper.cancel,
+          );
+        }
+        final pos = whisper.queue.indexOf(song.id);
+        if (pos >= 0) {
+          return Text(
+            'En cola para transcribir (${pos + 1} delante)',
+            style: theme.textTheme.bodyMedium,
+          );
+        }
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FilledButton.icon(
+              onPressed: () => _start(context),
+              icon: const Icon(Icons.auto_awesome_rounded),
+              label: const Text('Letra automática (Whisper)'),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Escucha la canción en tu PC y escribe la letra sincronizada. Tarda unos minutos.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _progress(
+    ThemeData theme,
+    String label,
+    double? value,
+    VoidCallback onCancel,
+  ) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 360),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            value == null ? '$label…' : '$label… ${(value * 100).round()} %',
+            style: theme.textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 8),
+          LinearProgressIndicator(value: value),
+          TextButton(onPressed: onCancel, child: const Text('Cancelar')),
+        ],
       ),
     );
   }

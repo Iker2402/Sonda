@@ -21,6 +21,9 @@ Reproductor de música propio, **100 % offline**, ligero y muy personalizable. U
 - **Modo karaoke**: letra a pantalla completa, línea a línea con la siguiente esperando debajo, y la pantalla no se apaga.
 - **Copia de seguridad**: un zip con toda la biblioteca (música, portadas, letras, espectros y listas). En PC se guarda donde elijas; en el móvil se comparte (Archivos, Drive...). "Añadir desde una copia" mezcla sin duplicar: sirve para pasar la biblioteca del PC al móvil o al revés.
 - Canciones agrupadas por **artista** y por **álbum**, y una pantalla de novedades tras cada actualización.
+- **Descargas vigiladas** (Android): al abrir Sonda busca música o vídeos nuevos en la carpeta Descargas y ofrece importarlos desde Inicio.
+- **Sincronización por Wi-Fi** PC ↔ móvil sin cables ni internet: Ajustes → Sincronizar en los dos dispositivos, tocar el otro y escribir su código de 6 cifras. Se copian en ambos sentidos las canciones (con portada, letra y espectro), las listas y las favoritas que falten; nunca borra nada. Si la red no deja descubrir dispositivos, se puede conectar por IP.
+- **Letras automáticas con Whisper** (solo PC): `whisper-cli` (whisper.cpp) va incluido en el instalador; el modelo (base 148 MB o small 488 MB) se descarga una vez desde Ajustes y después todo funciona sin internet. Desde el panel de letra de una canción, o "todas las canciones sin letra" en Ajustes. Las letras pasan luego al móvil con la sincronización.
 - **Vídeo**: los mp4 se escuchan como audio por defecto (menos batería) y con el botón de vídeo se ven a pantalla completa, continuando por donde iba la canción. Si lo que suena es un mp4, en Inicio aparece su vídeo a la derecha de "Seguir escuchando", con los bordes difuminados.
 - **Espectro real**: al importar, cada canción se analiza una vez (FFT en segundo plano) y se guarda su espectro en `Biblioteca/espectros`. Mientras suena, unas barras sutiles de fondo (Inicio y reproductor) siguen las frecuencias reales de la canción sin gastar batería.
 - **Logo animado al abrir** (3 s, desactivable): una S hueca que se llena con las barras del espectro de una canción tuya, y la música sigue sonando después del logo.
@@ -70,6 +73,5 @@ Estructura:
 
 ## Próximas ideas
 
-- Transcripción automática de letras con Whisper en la versión de PC, que luego pasan al móvil.
-- Sincronizar la biblioteca entre PC y móvil por Wi-Fi (sin cables ni nube).
-- Vigilar la carpeta Descargas del móvil y ofrecer importar lo nuevo.
+- Escanear un código QR en vez de escribir el código al sincronizar.
+- Modelos de Whisper más grandes (medium) para letras aún más precisas.

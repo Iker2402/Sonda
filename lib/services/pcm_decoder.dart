@@ -32,7 +32,18 @@ class PcmDecoder {
     return _decodeWithMpv(mediaPath, outPath);
   }
 
-  static Future<PcmResult> _decodeWithMpv(String input, String outPath) async {
+  /// Desktop only: a 16-bit mono WAV at [rate] Hz (what Whisper wants).
+  static Future<PcmResult> decodeWav(
+    String mediaPath,
+    String outPath, {
+    int rate = 16000,
+  }) => _decodeWithMpv(mediaPath, outPath, rate: rate);
+
+  static Future<PcmResult> _decodeWithMpv(
+    String input,
+    String outPath, {
+    int rate = targetRate,
+  }) async {
     final p = mk.Player(
       configuration: const mk.PlayerConfiguration(vo: 'null', muted: true),
     );
@@ -45,7 +56,7 @@ class PcmDecoder {
       await np.setProperty('untimed', 'yes');
       await np.setProperty('audio-channels', 'mono');
       await np.setProperty('audio-format', 's16');
-      await np.setProperty('audio-samplerate', '$targetRate');
+      await np.setProperty('audio-samplerate', '$rate');
       await np.setProperty('mute', 'no');
       await np.setProperty('volume', '100');
       final done = p.stream.completed.firstWhere((c) => c);
@@ -58,6 +69,6 @@ class PcmDecoder {
     if (!await f.exists() || await f.length() < 1000) {
       throw Exception('mpv produced no audio');
     }
-    return PcmResult(outPath, targetRate);
+    return PcmResult(outPath, rate);
   }
 }

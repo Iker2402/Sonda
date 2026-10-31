@@ -8,9 +8,12 @@ import 'app_state.dart';
 import 'services/audio_handler.dart';
 import 'services/backup_service.dart';
 import 'services/desktop_integration.dart';
+import 'services/downloads_watcher.dart';
 import 'services/equalizer_service.dart';
 import 'services/library_service.dart';
 import 'services/settings_service.dart';
+import 'services/sync_service.dart';
+import 'services/whisper_service.dart';
 import 'ui/app.dart';
 
 Future<void> main(List<String> args) async {
@@ -28,6 +31,9 @@ Future<void> main(List<String> args) async {
   await library.load();
   equalizer = EqualizerService(settings);
   backup = BackupService(library);
+  downloads = DownloadsWatcher(library, settings);
+  sync = SyncService(library, backup);
+  whisper = WhisperService(library, settings);
   // Desktop: every libmpv player gets the equalizer filters.
   JustAudioMediaKit.onPlayerCreated = equalizer.attachMpv;
 
@@ -49,6 +55,7 @@ Future<void> main(List<String> args) async {
 
   runApp(MusicApp(showSplash: settings.splashEnabled));
 
+  if (DownloadsWatcher.supported) downloads.init();
   if (DesktopIntegration.supported) {
     desktop = DesktopIntegration(player, settings);
     await desktop.init();

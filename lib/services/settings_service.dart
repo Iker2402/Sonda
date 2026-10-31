@@ -155,6 +155,10 @@ class SettingsService extends ChangeNotifier {
   // ---- Misc -----------------------------------------------------------
 
   /// App version the "what's new" dialog was last shown for.
+  /// Whisper model used on PC for automatic lyrics ('base' or 'small').
+  String get whisperModel => _prefs.getString('whisperModel') ?? 'small';
+  set whisperModel(String v) => _set(() => _prefs.setString('whisperModel', v));
+
   String? get lastSeenVersion => _prefs.getString('lastSeenVersion');
   set lastSeenVersion(String v) => _prefs.setString('lastSeenVersion', v);
 

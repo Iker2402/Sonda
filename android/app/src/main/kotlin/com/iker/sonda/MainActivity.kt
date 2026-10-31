@@ -14,6 +14,36 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/downloads")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "scan" -> executor.execute {
+                        try {
+                            val list = DownloadsScanner.scan(applicationContext)
+                            mainHandler.post { result.success(list) }
+                        } catch (e: Exception) {
+                            mainHandler.post { result.error("scan", e.message, null) }
+                        }
+                    }
+                    "copy" -> {
+                        val uri = call.argument<String>("uri")
+                        val dest = call.argument<String>("dest")
+                        if (uri == null || dest == null) {
+                            result.error("args", "uri/dest required", null)
+                            return@setMethodCallHandler
+                        }
+                        executor.execute {
+                            try {
+                                val n = DownloadsScanner.copy(applicationContext, uri, dest)
+                                mainHandler.post { result.success(n) }
+                            } catch (e: Exception) {
+                                mainHandler.post { result.error("copy", e.message, null) }
+                            }
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/pcm")
             .setMethodCallHandler { call, result ->
                 if (call.method != "decode") {

@@ -4,9 +4,12 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../services/backup_service.dart';
+import '../services/downloads_watcher.dart';
+import '../services/whisper_service.dart';
 import 'player_sheets.dart';
 import '../models/song.dart';
 import 'home_screen.dart';
+import 'sync_screen.dart';
 import 'whats_new.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -176,6 +179,16 @@ class SettingsScreen extends StatelessWidget {
               title: const Text('Importar música'),
               onTap: () => showImportOptions(context),
             ),
+            if (DownloadsWatcher.supported)
+              SwitchListTile(
+                secondary: const Icon(Icons.download_rounded),
+                title: const Text('Avisar de música nueva en Descargas'),
+                subtitle: const Text(
+                  'Al abrir Sonda busca canciones o vídeos descargados que aún no estén en la biblioteca.',
+                ),
+                value: settings.watchDownloads,
+                onChanged: (v) => settings.watchDownloads = v,
+              ),
             ListTile(
               leading: const Icon(Icons.folder_outlined),
               title: Text(
@@ -184,7 +197,23 @@ class SettingsScreen extends StatelessWidget {
               subtitle: SelectableText(library.root.path),
             ),
             const _AnalysisTile(),
-            const _Section('Copia de seguridad'),
+            if (WhisperService.supported) ...[
+              const _Section('Letras automáticas (Whisper)'),
+              const _WhisperTiles(),
+            ],
+            const _Section('Copia y sincronización'),
+            ListTile(
+              leading: const Icon(Icons.sync_rounded),
+              title: const Text('Sincronizar con otro dispositivo por Wi-Fi'),
+              subtitle: const Text(
+                'PC y móvil en la misma Wi-Fi: se copian las canciones, listas y favoritas que falten en cada uno.',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const SyncScreen()),
+              ),
+            ),
             const _BackupTiles(),
             const _Section('Acerca de'),
             FutureBuilder<String>(
@@ -376,6 +405,144 @@ class _AnalysisTile extends StatelessWidget {
               LinearProgressIndicator(value: total == 0 ? 0 : done / total),
             ],
           ),
+        );
+      },
+    );
+  }
+}
+
+/// PC only: model download and "transcribe everything".
+class _WhisperTiles extends StatelessWidget {
+  const _WhisperTiles();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([whisper, settings]),
+      builder: (context, _) {
+        final theme = Theme.of(context);
+        final model = whisper.model;
+        final installed = whisper.modelInstalled(model);
+        final missing = library.allSongs
+            .where((s) => s.lyricsFile == null)
+            .length;
+        return Column(
+          children: [
+            if (whisper.binaryPath == null)
+              const ListTile(
+                leading: Icon(Icons.info_outline_rounded),
+                title: Text('Whisper no viene en esta versión'),
+                subtitle: Text(
+                  'El instalador de Windows lo incluye; aquí no se ha encontrado whisper-cli.',
+                ),
+              ),
+            ListTile(
+              leading: const Icon(Icons.model_training_rounded),
+              title: const Text('Modelo'),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final m in WhisperService.models)
+                      ChoiceChip(
+                        label: Text(
+                          '${m.id} · ${m.sizeMb} MB${whisper.modelInstalled(m) ? ' ✓' : ''}',
+                        ),
+                        tooltip: m.description,
+                        selected: settings.whisperModel == m.id,
+                        onSelected: (_) => settings.whisperModel = m.id,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            if (whisper.downloadingId != null)
+              ListTile(
+                leading: const SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(strokeWidth: 2.5),
+                ),
+                title: Text(
+                  'Descargando «${whisper.downloadingId}»: ${((whisper.downloadProgress ?? 0) * 100).round()} %',
+                ),
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: LinearProgressIndicator(
+                    value: whisper.downloadProgress,
+                  ),
+                ),
+                trailing: TextButton(
+                  onPressed: whisper.cancelDownload,
+                  child: const Text('Cancelar'),
+                ),
+              )
+            else if (installed)
+              ListTile(
+                leading: const Icon(Icons.check_circle_outline_rounded),
+                title: Text('Modelo «${model.id}» instalado'),
+                subtitle: Text(model.description),
+                trailing: TextButton(
+                  onPressed: whisper.working
+                      ? null
+                      : () => whisper.deleteModel(model),
+                  child: const Text('Eliminar'),
+                ),
+              )
+            else
+              ListTile(
+                leading: const Icon(Icons.download_rounded),
+                title: Text(
+                  'Descargar el modelo «${model.id}» (${model.sizeMb} MB)',
+                ),
+                subtitle: Text(
+                  whisper.downloadError ??
+                      '${model.description}. Solo se descarga una vez; después todo funciona sin internet.',
+                  style: whisper.downloadError != null
+                      ? TextStyle(color: theme.colorScheme.error)
+                      : null,
+                ),
+                onTap: () => whisper.downloadModel(model),
+              ),
+            if (whisper.working)
+              ListTile(
+                leading: const SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(strokeWidth: 2.5),
+                ),
+                title: Text(
+                  'Transcribiendo: ${library.byId(whisper.currentSongId!)?.title ?? ''}'
+                  '${whisper.queue.isEmpty ? '' : ' (${whisper.queue.length} en cola)'}',
+                ),
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: LinearProgressIndicator(
+                    value: whisper.transcribeProgress,
+                  ),
+                ),
+                trailing: TextButton(
+                  onPressed: whisper.cancel,
+                  child: const Text('Parar'),
+                ),
+              )
+            else
+              ListTile(
+                leading: const Icon(Icons.lyrics_outlined),
+                title: const Text(
+                  'Escribir la letra de todas las canciones sin letra',
+                ),
+                subtitle: Text(
+                  missing == 0
+                      ? 'Todas tus canciones tienen letra'
+                      : '$missing ${missing == 1 ? 'canción' : 'canciones'} sin letra. Se hacen una a una en segundo plano.',
+                ),
+                enabled: whisper.ready && missing > 0,
+                onTap: whisper.transcribeAllMissing,
+              ),
+          ],
         );
       },
     );

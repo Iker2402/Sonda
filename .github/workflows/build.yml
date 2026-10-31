@@ -12,6 +12,7 @@ permissions:
 
 env:
   FLUTTER_VERSION: '3.47.9'
+  WHISPER_VERSION: v1.9.5
 
 jobs:
   test:
@@ -93,6 +94,28 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter build windows --release
+      # whisper.cpp (letras automáticas): se compila una vez por versión y se
+      # guarda en caché; el exe estático va en la carpeta whisper/ de la app.
+      - name: Caché de whisper-cli
+        id: whisper-cache
+        uses: actions/cache@v4
+        with:
+          path: whisper-cli.exe
+          key: whisper-cli-${{ env.WHISPER_VERSION }}-msvc-static
+      - name: Compilar whisper.cpp
+        if: steps.whisper-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch $env:WHISPER_VERSION https://github.com/ggml-org/whisper.cpp.git whisper-src
+          cmake -S whisper-src -B whisper-build -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF -DGGML_NATIVE=OFF
+          cmake --build whisper-build --config Release --target whisper-cli -j 4
+          $exe = Get-ChildItem -Recurse whisper-build -Filter whisper-cli.exe | Select-Object -First 1
+          Copy-Item $exe.FullName whisper-cli.exe
+      - name: Incluir Whisper en la app
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/windows/x64/runner/Release/whisper | Out-Null
+          Copy-Item whisper-cli.exe build/windows/x64/runner/Release/whisper/
       - name: Versión portable (zip)
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath Sonda-portable.zip
