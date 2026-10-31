@@ -57,7 +57,15 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         if: env.KEYSTORE_BASE64 != ''
         run: |
+          if [ "$(printf '%s' "$KEYSTORE_PASSWORD" | wc -l)" -gt 0 ]; then
+            echo "::error::El secreto ANDROID_KEYSTORE_PASSWORD tiene varias líneas: debe contener solo la contraseña (contrasena.txt)."
+            exit 1
+          fi
           echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.jks
+          if ! keytool -list -keystore android/app/release.jks -storepass "$KEYSTORE_PASSWORD" -alias sonda >/dev/null 2>&1; then
+            echo "::error::La contraseña del secreto ANDROID_KEYSTORE_PASSWORD no abre la clave (o el alias no es 'sonda'). Revisa los dos secretos."
+            exit 1
+          fi
           cat > android/key.properties <<PROPS
           storeFile=release.jks
           storePassword=$KEYSTORE_PASSWORD
