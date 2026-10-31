@@ -28,12 +28,15 @@ Por defecto se reproduce solo el **audio** del mp4 con su calidad original, así
 
 ## Descargar
 
-Cada cambio en `main` compila la app en GitHub Actions (pestaña **Actions**, último run, apartado *Artifacts*):
+Descargas directas de la última versión (hay que tener la sesión de GitHub iniciada porque el repositorio es privado):
 
-- `Sonda-android` → `Sonda.apk`
-- `Sonda-windows` → `Sonda-Setup.exe` (instalador) y `Sonda-portable.zip`
+- Android: https://github.com/Iker2402/Sonda/releases/latest/download/Sonda.apk
+- Windows (instalador): https://github.com/Iker2402/Sonda/releases/latest/download/Sonda-Setup.exe
+- Windows (portable): https://github.com/Iker2402/Sonda/releases/latest/download/Sonda-portable.zip
 
-Si creas una etiqueta `v1.0.0`, se publica una *Release* con los tres archivos.
+Todas las versiones están en la página de [Releases](https://github.com/Iker2402/Sonda/releases). Cada cambio en `main` compila la app en GitHub Actions y, si el APK va firmado (ver abajo), publica o actualiza la release de la versión que indica `pubspec.yaml`. Los archivos sueltos también quedan en el apartado *Artifacts* del run.
+
+Para instalar el apk en el móvil: abre el enlace de Android en el navegador del móvil, toca el archivo descargado y acepta instalar desde esa fuente.
 
 ### Firma del APK
 

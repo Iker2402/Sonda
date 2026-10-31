@@ -32,8 +32,16 @@ jobs:
     name: APK Android
     needs: test
     runs-on: ubuntu-latest
+    outputs:
+      signed: ${{ steps.firma.outputs.signed }}
     steps:
       - uses: actions/checkout@v4
+      - name: ¿Hay clave de firma?
+        id: firma
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then echo "signed=true" >> "$GITHUB_OUTPUT"; else echo "signed=false" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -92,17 +100,35 @@ jobs:
             Sonda-Setup.exe
             Sonda-portable.zip
 
+  # Cada push a main con el apk firmado publica (o actualiza) la release de la
+  # versión que pone pubspec.yaml, para descargar el apk y el exe directamente:
+  #   https://github.com/Iker2402/Sonda/releases/latest/download/Sonda.apk
+  #   https://github.com/Iker2402/Sonda/releases/latest/download/Sonda-Setup.exe
   release:
     name: Publicar versión
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || needs.android.outputs.signed == 'true')
     needs: [android, windows]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - name: Versión (pubspec.yaml)
+        id: ver
+        run: |
+          v=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//' | tr -d '[:space:]')
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
+          echo "num=$v" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: Sonda ${{ steps.ver.outputs.num }}
+          target_commitish: ${{ github.sha }}
+          body: |
+            Descargas directas:
+            - Android: Sonda.apk
+            - Windows: Sonda-Setup.exe (instalador) o Sonda-portable.zip
           files: |
             Sonda.apk
             Sonda-Setup.exe
