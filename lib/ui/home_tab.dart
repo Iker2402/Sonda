@@ -1,4 +1,4 @@
-import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
@@ -26,7 +26,7 @@ class HomeTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: library,
+      listenable: Listenable.merge([library, settings]),
       builder: (context, _) {
         if (library.count == 0) return const EmptyLibrary();
         final theme = Theme.of(context);
@@ -138,6 +138,27 @@ class HomeTab extends StatelessWidget {
         );
         return Stack(
           children: [
+            // The video that is playing, as a tinted and blurred backdrop.
+            if (settings.animatedBackground)
+              Positioned.fill(
+                child: ValueListenableBuilder<Song?>(
+                  valueListenable: player.currentSong,
+                  builder: (context, current, _) {
+                    final video = current != null && current.isVideo
+                        ? current
+                        : null;
+                    return AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 700),
+                      child: video == null
+                          ? const SizedBox.shrink(key: ValueKey('sin-video'))
+                          : _VideoBackdrop(
+                              key: ValueKey(video.id),
+                              song: video,
+                            ),
+                    );
+                  },
+                ),
+              ),
             // Subtle real-spectrum bars behind the page while music plays.
             Positioned(
               left: 0,
@@ -232,76 +253,70 @@ class _BigAction extends StatelessWidget {
   }
 }
 
-/// "Seguir escuchando": the carousel, and when the current song is a video,
-/// its live picture pinned to the right edge with soft edges.
+/// "Seguir escuchando" carousel.
 class _ContinueRow extends StatelessWidget {
   const _ContinueRow({required this.songs});
   final List<Song> songs;
 
   @override
+  Widget build(BuildContext context) =>
+      SliverToBoxAdapter(child: _Carousel(songs: songs));
+}
+
+/// The playing video behind the whole page: cover-cropped to the centre
+/// (no black bars on a phone), softly blurred and tinted with the app's
+/// own purple so the content on top stays readable.
+class _VideoBackdrop extends StatelessWidget {
+  const _VideoBackdrop({super.key, required this.song});
+  final Song song;
+
+  @override
   Widget build(BuildContext context) {
-    return SliverToBoxAdapter(
-      child: ValueListenableBuilder<Song?>(
-        valueListenable: player.currentSong,
-        builder: (context, current, _) {
-          final video = current != null && current.isVideo ? current : null;
-          final width = MediaQuery.sizeOf(context).width;
-          final wide = width >= 900;
-          // On a PC the row grows so the video is a proper 16:9 picture;
-          // on phones it stays narrow so it does not sit on the covers.
-          final rowHeight = video != null && wide ? 300.0 : 196.0;
-          final videoWidth = video == null
-              ? 0.0
-              : wide
-              ? min(rowHeight * 16 / 9, width * 0.48)
-              : (width * 0.36).clamp(120.0, 360.0);
-          return SizedBox(
-            height: rowHeight,
-            child: Stack(
-              children: [
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: (rowHeight - 196) / 2,
-                  height: 196,
-                  child: _Carousel(
-                    songs: songs,
-                    // Leave room so the last cover can scroll out from under
-                    // the video.
-                    endPadding: videoWidth > 0 ? videoWidth + 16 : 16,
-                  ),
-                ),
-                if (video != null)
-                  Positioned(
-                    right: 0,
-                    top: 0,
-                    bottom: 0,
-                    width: videoWidth,
-                    child: NowPlayingVideo(
-                      key: ValueKey(video.id),
-                      song: video,
-                    ),
-                  ),
-              ],
+    final scheme = Theme.of(context).colorScheme;
+    final tint = scheme.surface;
+    return IgnorePointer(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(
+              sigmaX: 9,
+              sigmaY: 9,
+              tileMode: TileMode.clamp,
             ),
-          );
-        },
+            child: NowPlayingVideo(song: song, decorative: true),
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  tint.withValues(alpha: 0.8),
+                  tint.withValues(alpha: 0.64),
+                  tint.withValues(alpha: 0.68),
+                  tint.withValues(alpha: 0.88),
+                ],
+                stops: const [0, 0.3, 0.7, 1],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
 class _Carousel extends StatelessWidget {
-  const _Carousel({required this.songs, this.endPadding = 16});
+  const _Carousel({required this.songs});
   final List<Song> songs;
-  final double endPadding;
 
   @override
   Widget build(BuildContext context) {
     final list = SizedBox(
       height: 196,
       child: ListView.separated(
-        padding: EdgeInsets.fromLTRB(16, 0, endPadding, 0),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         scrollDirection: Axis.horizontal,
         itemCount: songs.length,
         separatorBuilder: (_, _) => const SizedBox(width: 14),

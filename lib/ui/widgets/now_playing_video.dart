@@ -11,8 +11,15 @@ import '../video_screen.dart';
 /// engine. Fades out on its left/top/bottom edges so it blends into the page.
 /// Tap it to open the full-screen player.
 class NowPlayingVideo extends StatefulWidget {
-  const NowPlayingVideo({super.key, required this.song});
+  const NowPlayingVideo({
+    super.key,
+    required this.song,
+    this.decorative = false,
+  });
   final Song song;
+
+  /// Background use: no soft edges, no tap, just the picture (cover-fit).
+  final bool decorative;
 
   @override
   State<NowPlayingVideo> createState() => _NowPlayingVideoState();
@@ -99,6 +106,7 @@ class _NowPlayingVideoState extends State<NowPlayingVideo> {
   Widget build(BuildContext context) {
     final b = _backend;
     if (b == null || !_ready) return const SizedBox.shrink();
+    if (widget.decorative) return b.buildView(fit: BoxFit.cover);
     return GestureDetector(
       onTap: () => openVideo(context, widget.song),
       child: ShaderMask(

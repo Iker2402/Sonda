@@ -6,6 +6,9 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.4.1': [
+    'El vídeo que suena ya no va en una caja: es el fondo de Inicio, teñido de morado y difuminado. En el móvil en vertical se recorta al centro, sin huecos.',
+  ],
   '1.4.0': [
     'Móvil: Sonda avisa en Inicio cuando hay música o vídeos nuevos en Descargas y los importa con un toque (se puede apagar en Ajustes).',
     'Sincronización por Wi-Fi entre el PC y el móvil, sin cables ni internet: abre «Sincronizar» en los dos y escribe el código. Se copian las canciones, letras, listas y favoritas que falten en cada uno.',
