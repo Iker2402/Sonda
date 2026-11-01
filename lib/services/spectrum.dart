@@ -353,6 +353,9 @@ double? integratedLoudness(Float32List rmsPerFrame, int fps) {
 }
 
 /// In-place iterative radix-2 FFT.
+/// In-place radix-2 FFT ([re] and [im] of the same power-of-two length).
+void fft(Float64List re, Float64List im) => _fft(re, im);
+
 void _fft(Float64List re, Float64List im) {
   final n = re.length;
   // Bit reversal.

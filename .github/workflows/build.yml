@@ -169,12 +169,13 @@ jobs:
             Sonda-portable.zip
 
   # Cada push a main con el apk firmado publica (o actualiza) la release de la
-  # versión que pone pubspec.yaml, para descargar el apk y el exe directamente:
+  # versión que pone pubspec.yaml, para descargar el apk y el exe directamente
+  # (otras ramas solo compilan, para probar):
   #   https://github.com/Iker2402/Sonda/releases/latest/download/Sonda.apk
   #   https://github.com/Iker2402/Sonda/releases/latest/download/Sonda-Setup.exe
   release:
     name: Publicar versión
-    if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || needs.android.outputs.signed == 'true')
+    if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && needs.android.outputs.signed == 'true'))
     needs: [android, windows]
     runs-on: ubuntu-latest
     steps:

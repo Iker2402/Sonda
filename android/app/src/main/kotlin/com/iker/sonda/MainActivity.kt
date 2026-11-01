@@ -177,7 +177,9 @@ class MainActivity : AudioServiceActivity() {
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/pcm")
             .setMethodCallHandler { call, result ->
-                if (call.method != "decode" && call.method != "decodeSegment") {
+                if (call.method != "decode" && call.method != "decodeSegment" &&
+                    call.method != "decodeStereo"
+                ) {
                     result.notImplemented()
                     return@setMethodCallHandler
                 }
@@ -194,6 +196,8 @@ class MainActivity : AudioServiceActivity() {
                     try {
                         val rate = if (segment) {
                             PcmDecoder.decode(input, output, startUs, durationUs, fullRate = true)
+                        } else if (call.method == "decodeStereo") {
+                            PcmDecoder.decode(input, output, stereo = true)
                         } else {
                             PcmDecoder.decode(input, output)
                         }
@@ -201,6 +205,57 @@ class MainActivity : AudioServiceActivity() {
                     } catch (e: Exception) {
                         mainHandler.post { result.error("decode", e.message, null) }
                     }
+                }
+            }
+
+        // Fusion files: Media3 Transformer, on the main thread.
+        val fusion = FusionRenderer(applicationContext)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/fusion")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "progress" -> result.success(fusion.progress())
+                    "cancel" -> {
+                        fusion.cancel()
+                        result.success(null)
+                    }
+                    "render" -> {
+                        fun num(name: String): Long = call.argument<Number>(name)?.toLong() ?: 0L
+                        val wav = call.argument<String>("wav")
+                        val output = call.argument<String>("output")
+                        if (wav == null || output == null) {
+                            result.error("args", "wav/output required", null)
+                            return@setMethodCallHandler
+                        }
+                        val job = FusionRenderer.Job(
+                            wav = wav,
+                            output = output,
+                            videoA = call.argument<String>("videoA"),
+                            imageA = call.argument<String>("imageA"),
+                            videoB = call.argument<String>("videoB"),
+                            imageB = call.argument<String>("imageB"),
+                            durationUs = num("durationUs"),
+                            offsetUs = num("offsetUs"),
+                            bStartUs = num("bStartUs"),
+                            bEndUs = num("bEndUs"),
+                            speedB = (call.argument<Number>("speedB")?.toFloat() ?: 1f),
+                            weights = call.argument<FloatArray>("weights") ?: FloatArray(0),
+                            stepUs = num("stepUs"),
+                            width = num("width").toInt(),
+                            height = num("height").toInt(),
+                        )
+                        try {
+                            fusion.render(job) { level, error ->
+                                if (level != null) {
+                                    result.success(level)
+                                } else {
+                                    result.error("render", error, null)
+                                }
+                            }
+                        } catch (e: Exception) {
+                            result.error("render", e.message, null)
+                        }
+                    }
+                    else -> result.notImplemented()
                 }
             }
     }
