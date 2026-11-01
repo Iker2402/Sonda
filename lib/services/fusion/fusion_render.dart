@@ -64,6 +64,11 @@ Future<FusionRenderResult> renderFusionFile(
   FusionRenderJob job, {
   void Function(double done)? onProgress,
 }) async {
+  if (Platform.isMacOS || Platform.isIOS) {
+    // The libmpv for Mac and iPhone only decodes (no encoders): the
+    // session keeps the mixed WAV instead.
+    throw UnsupportedError('sin codificador en este libmpv');
+  }
   if (!Platform.isAndroid) {
     await _renderMpv(job, onProgress);
     return (path: job.outPath, level: job.hasVideo ? 'full' : 'audio');
@@ -328,6 +333,9 @@ Future<String?> _encodeInIsolate(
 DynamicLibrary _openMpv(String? path) {
   if (path != null) return DynamicLibrary.open(path);
   if (Platform.isWindows) return DynamicLibrary.open('libmpv-2.dll');
+  if (Platform.isMacOS || Platform.isIOS) {
+    return DynamicLibrary.open('Mpv.framework/Mpv');
+  }
   for (final name in ['libmpv.so.2', 'libmpv.so.1', 'libmpv.so']) {
     try {
       return DynamicLibrary.open(name);

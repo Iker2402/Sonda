@@ -211,9 +211,18 @@ class SettingsScreen extends StatelessWidget {
             if (DownloadsWatcher.supported)
               SwitchListTile(
                 secondary: const Icon(Icons.download_rounded),
-                title: const Text('Avisar de música nueva en Descargas'),
-                subtitle: const Text(
-                  'Al abrir Sonda busca canciones o vídeos descargados que aún no estén en la biblioteca.',
+                title: Text(
+                  Platform.isIOS
+                      ? 'Avisar de música nueva en tu carpeta de Sonda'
+                      : 'Avisar de música nueva en Descargas',
+                ),
+                subtitle: Text(
+                  Platform.isIOS
+                      ? 'Copia canciones o vídeos a Archivos › En mi iPhone › '
+                            'Sonda (desde el PC con el cable, AirDrop u otras '
+                            'apps) y Sonda te ofrece importarlos.'
+                      : 'Al abrir Sonda busca canciones o vídeos descargados '
+                            'que aún no estén en la biblioteca.',
                 ),
                 value: settings.watchDownloads,
                 onChanged: (v) => settings.watchDownloads = v,

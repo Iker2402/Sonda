@@ -82,10 +82,37 @@ DynamicLibrary openSherpa([String? path]) {
     );
   }
   if (path != null) return DynamicLibrary.open(path);
-  if (Platform.isMacOS) {
-    return DynamicLibrary.open('libsherpa-onnx-c-api.dylib');
-  }
+  if (Platform.isMacOS || Platform.isIOS) return _openSherpaApple();
   return DynamicLibrary.open('libsherpa-onnx-c-api.so');
+}
+
+/// On Mac and iPhone the plugin's library is linked into the app, so it is
+/// usually loaded already; otherwise it is in the app's Frameworks folder.
+DynamicLibrary _openSherpaApple() {
+  const symbol = 'SherpaOnnxOfflineSourceSeparationProcess';
+  final self = DynamicLibrary.process();
+  if (self.providesSymbol(symbol)) return self;
+  final exeDir = File(Platform.resolvedExecutable).parent.path;
+  final candidates = Platform.isIOS
+      ? [
+          'SherpaOnnxC.framework/SherpaOnnxC',
+          '$exeDir/Frameworks/SherpaOnnxC.framework/SherpaOnnxC',
+        ]
+      : [
+          '$exeDir/../Frameworks/libsherpa-onnx-c-api.dylib',
+          '$exeDir/../Frameworks/sherpa_onnx_macos.framework/'
+              'Versions/A/Frameworks/libsherpa-onnx-c-api.dylib',
+          'libsherpa-onnx-c-api.dylib',
+        ];
+  Object? error;
+  for (final c in candidates) {
+    try {
+      return DynamicLibrary.open(c);
+    } catch (e) {
+      error = e;
+    }
+  }
+  throw error ?? StateError('sherpa-onnx no está en la app');
 }
 
 /// Whether this device has the separation library (not on 32-bit phones).
@@ -489,8 +516,8 @@ double _singingDb(Float32List levels) {
 
 /// onnxruntime frees hundreds of MB when the engine goes, but the C
 /// allocator keeps them for later unless asked: give them back to the
-/// system (Linux: malloc_trim; Android: M_PURGE). Windows returns big
-/// blocks by itself.
+/// system (Linux: malloc_trim; Android: M_PURGE; Apple: pressure relief).
+/// Windows returns big blocks by itself.
 void _giveMemoryBack() {
   try {
     if (Platform.isLinux) {
@@ -504,6 +531,11 @@ void _giveMemoryBack() {
           .lookupFunction<Int32 Function(Int32, Int32), int Function(int, int)>(
             'mallopt',
           )(mPurge, 0);
+    } else if (Platform.isMacOS || Platform.isIOS) {
+      DynamicLibrary.process().lookupFunction<
+        IntPtr Function(Pointer<Void>, IntPtr),
+        int Function(Pointer<Void>, int)
+      >('malloc_zone_pressure_relief')(nullptr, 0);
     }
   } catch (_) {}
 }

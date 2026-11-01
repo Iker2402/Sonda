@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:ffi/ffi.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -86,10 +87,15 @@ class Power extends ChangeNotifier {
       } else {
         final total = Platform.isWindows
             ? _windowsTotalMemory()
+            : Platform.isMacOS || Platform.isIOS
+            ? _appleTotalMemory()
             : _linuxTotalMemory();
         final cores = Platform.numberOfProcessors;
-        // 4 GB of RAM or a dual-core: an old or very basic PC.
-        _lowEnd = (total > 0 && total < 6e9) || cores <= 2;
+        // 4 GB of RAM or a dual-core: an old or very basic PC. An iPhone
+        // with 3 GB or less (up to the 11) is the low end.
+        _lowEnd = Platform.isIOS
+            ? total > 0 && total < 3.5e9
+            : (total > 0 && total < 6e9) || cores <= 2;
         _deviceSummary = [
           if (total > 0) _gb(total),
           '$cores núcleos',
@@ -104,6 +110,37 @@ class Power extends ChangeNotifier {
     if (bytes <= 0) return '';
     final gb = bytes / (1 << 30);
     return '${gb < 10 ? gb.toStringAsFixed(1).replaceAll('.', ',') : gb.round()} GB de RAM';
+  }
+
+  /// sysctl hw.memsize (Mac and iPhone).
+  static int _appleTotalMemory() {
+    final sysctl = DynamicLibrary.process()
+        .lookupFunction<
+          Int32 Function(
+            Pointer<Utf8>,
+            Pointer<Int64>,
+            Pointer<IntPtr>,
+            Pointer<Void>,
+            IntPtr,
+          ),
+          int Function(
+            Pointer<Utf8>,
+            Pointer<Int64>,
+            Pointer<IntPtr>,
+            Pointer<Void>,
+            int,
+          )
+        >('sysctlbyname');
+    final name = 'hw.memsize'.toNativeUtf8();
+    final value = calloc<Int64>();
+    final size = calloc<IntPtr>()..value = sizeOf<Int64>();
+    try {
+      return sysctl(name, value, size, nullptr, 0) == 0 ? value.value : 0;
+    } finally {
+      calloc.free(name);
+      calloc.free(value);
+      calloc.free(size);
+    }
   }
 
   static int _linuxTotalMemory() {

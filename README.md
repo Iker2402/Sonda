@@ -1,6 +1,6 @@
 # Sonda
 
-Reproductor de música propio, **100 % offline**, ligero y muy personalizable. Un solo código en Flutter para **Android (.apk)** y **Windows (.exe)**.
+Reproductor de música propio, **100 % offline**, ligero y muy personalizable. Un solo código en Flutter para **Android (.apk)**, **Windows (.exe)**, **Mac (.dmg)** e **iPhone (.ipa)**.
 
 ## Qué hace
 
@@ -47,6 +47,17 @@ Descargas directas de la última versión (hay que tener la sesión de GitHub in
 Todas las versiones están en la página de [Releases](https://github.com/Iker2402/Sonda/releases). Cada cambio en `main` compila la app en GitHub Actions y, si el APK va firmado (ver abajo), publica o actualiza la release de la versión que indica `pubspec.yaml`. Los archivos sueltos también quedan en el apartado *Artifacts* del run.
 
 Para instalar el apk en el móvil: abre el enlace de Android en el navegador del móvil, toca el archivo descargado y acepta instalar desde esa fuente.
+
+### Mac e iPhone (gratis, sin App Store)
+
+- Mac: https://github.com/Iker2402/Sonda/releases/download/apple/Sonda.dmg
+- iPhone: https://github.com/Iker2402/Sonda/releases/download/apple/Sonda.ipa
+
+Se compilan solo a mano (Actions › Compilar app › Run workflow › «Mac e iPhone» o «Todo»), porque en un repositorio privado los minutos de macOS cuentan x10. Cada compilación buena se publica en la release fija `apple` (marcada como prerelease para que `latest` siga siendo la del apk y el exe).
+
+- **Mac**: abre el .dmg y arrastra Sonda a Aplicaciones. Va sin firma de Apple (firma ad hoc): la primera vez macOS la bloquea; ve a Ajustes del Sistema › Privacidad y seguridad › «Abrir igualmente». Si dice que está dañada: `xattr -dr com.apple.quarantine /Applications/Sonda.app` en el Terminal.
+- **iPhone**: el .ipa va sin firmar. Se instala desde el PC con [Sideloadly](https://sideloadly.io) o [AltStore](https://altstore.io) y un Apple ID gratuito; Apple obliga a renovarla cada 7 días (AltStore lo hace solo si el PC está encendido en la misma wifi). Con iOS 14.0–16.6.1, 16.7 RC o 17.0, [TrollStore](https://github.com/opa334/TrollStore) la instala para siempre. Activa el Modo desarrollador del iPhone (Ajustes › Privacidad y seguridad) la primera vez.
+- Diferencias: usan libmpv de media-kit, que solo trae el ecualizador entre los filtros de ffmpeg y no codifica. Por eso el Sonido 360° y el Realce no están, y la Fusión se guarda como WAV (solo sonido). En el iPhone, lo que copies a Archivos › En mi iPhone › Sonda aparece en Inicio para importarlo.
 
 ### Firma del APK
 

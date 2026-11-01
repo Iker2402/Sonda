@@ -6,6 +6,11 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.10.0': [
+    'Sonda para Mac e iPhone, gratis y sin pasar por la App Store. Mac: un .dmg; arrastra Sonda a Aplicaciones. iPhone: se instala desde el PC con Sideloadly o AltStore y tu Apple ID gratuito (Apple obliga a renovarla cada 7 días).',
+    'iPhone: copia canciones o vídeos a Archivos › En mi iPhone › Sonda (desde el PC con el cable, por AirDrop o desde otras apps) y Sonda te ofrece importarlos. Al importarlos se mueven a tu música, así no ocupan el doble.',
+    'En Mac e iPhone están la biblioteca, las listas, los vídeos, el ecualizador, el análisis de cada canción y la Fusión (allí se guarda solo con sonido). El Sonido 360° y el Realce, de momento, solo en Android y en el PC.',
+  ],
   '1.9.0': [
     'La Fusión, rehecha: ya no pone una canción encima de otra. Ahora elige una canción para la MÚSICA y otra para la VOZ: Sonda le quita la voz a la primera y saca solo la voz de la segunda, la pone a su ritmo y en un tono que case, y su estribillo cae justo en el de la música.',
     'La voz entra y sale entre frases, sin cortar palabras; lo que se cuela de la batería de su canción entre frase y frase se apaga, y la música deja un hueco suave a la voz solo mientras canta.',

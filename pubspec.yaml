@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.9.0+14
+version: 1.10.0+15
 
 environment:
   sdk: ^3.13.7
@@ -73,6 +73,10 @@ dependencies:
   sherpa_onnx_android_arm64: ^2.0.1
   sherpa_onnx_linux: ^2.0.1
   sherpa_onnx_windows: ^2.0.1
+  media_kit_libs_macos_video: ^1.1.4
+  media_kit_libs_ios_video: ^1.1.4
+  sherpa_onnx_macos: ^2.0.1
+  sherpa_onnx_ios: ^2.0.1
 
 dev_dependencies:
   flutter_test:
@@ -141,7 +145,9 @@ flutter:
 
 flutter_launcher_icons:
   android: true
-  ios: false
+  ios: true
+  remove_alpha_ios: true
+  background_color_ios: "#1A0F33"
   image_path: "assets/icon/icon.png"
   adaptive_icon_background: "#1A0F33"
   adaptive_icon_foreground: "assets/icon/fg.png"
@@ -150,3 +156,6 @@ flutter_launcher_icons:
     generate: true
     image_path: "assets/icon/icon.png"
     icon_size: 256
+  macos:
+    generate: true
+    image_path: "assets/icon/icon.png"

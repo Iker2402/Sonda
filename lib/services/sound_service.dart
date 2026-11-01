@@ -67,9 +67,15 @@ class SoundService extends ChangeNotifier {
   double get spaceAmount => settings.spaceAmount;
 
   /// PC: whether this libmpv can run Realce and the 360°. `null` until
-  /// checked (the first time one of them is switched on).
-  bool? get effectsAvailable =>
-      Platform.isAndroid ? true : (_mpvStyle == null ? null : _mpvStyle != '');
+  /// checked (the first time one of them is switched on). Mac and iPhone:
+  /// never, their libmpv only has the equalizer among ffmpeg's filters.
+  bool? get effectsAvailable => Platform.isAndroid
+      ? true
+      : _apple
+      ? false
+      : (_mpvStyle == null ? null : _mpvStyle != '');
+
+  static bool get _apple => Platform.isMacOS || Platform.isIOS;
 
   bool get eqActive => enabled && gains.any((g) => g.abs() >= 0.05);
 
@@ -296,6 +302,7 @@ class SoundService extends ChangeNotifier {
 
   Future<void> _applyDesktop() async {
     final wantsFull = realceOn || spaceOn || eqActive;
+    if (_apple) _mpvStyle = '';
     if (wantsFull && _mpvStyle == null) {
       await _probe();
       notifyListeners();
@@ -324,11 +331,14 @@ class SoundService extends ChangeNotifier {
     }
   }
 
-  /// Plain equalizer, which works on every libmpv build.
+  /// Plain equalizer, which works on every libmpv build (the one for Mac
+  /// and iPhone has no volume filter: no preamp there).
   String _eqOnlyGraph() {
     if (!eqActive) return '';
     final parts = <String>[];
-    if (preampDb != 0) parts.add('volume=${preampDb.toStringAsFixed(2)}dB');
+    if (preampDb != 0 && !_apple) {
+      parts.add('volume=${preampDb.toStringAsFixed(2)}dB');
+    }
     parts.addAll(_eqFilters(gains));
     return 'lavfi=[${parts.join(',')}]';
   }

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
@@ -439,6 +441,8 @@ class SoundPanel extends StatelessWidget {
     final available = sound.effectsAvailable != false && !sound.effectsBlocked;
     final why = sound.effectsBlocked
         ? 'Se ha apagado porque una canción falló con él. Vuelve a funcionar al abrir Sonda de nuevo.'
+        : Platform.isMacOS || Platform.isIOS
+        ? 'De momento solo en Android y en el PC: en Mac e iPhone aún no.'
         : 'Este PC no tiene los filtros de sonido necesarios.';
     final cut = song?.cutoffHz;
     final String realceNote;

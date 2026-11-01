@@ -276,7 +276,11 @@ class FusionSession extends ChangeNotifier {
     _cancelled = false;
     final visualA = _visual(a.song);
     final visualB = _visual(b.song);
-    final hasVideo = visualA.isVideo || visualB.isVideo;
+    // Mac and iPhone: only the sound (their libmpv cannot encode video).
+    final hasVideo =
+        !Platform.isMacOS &&
+        !Platform.isIOS &&
+        (visualA.isVideo || visualB.isVideo);
     final mixShare = hasVideo ? 0.3 : 0.6;
 
     onProgress?.call(0, 'Mezclando el sonido');
@@ -326,9 +330,12 @@ class FusionSession extends ChangeNotifier {
         }
         throw const FusionCancelled();
       }
-      // A phone whose encoders all failed still gets its fusion, as the
-      // mixed WAV (bigger, same sound).
-      if (!Platform.isAndroid) rethrow;
+      // A phone whose encoders all failed (and Mac and iPhone, whose
+      // libmpv has none) still gets its fusion, as the mixed WAV (bigger,
+      // same sound).
+      if (!Platform.isAndroid && !Platform.isMacOS && !Platform.isIOS) {
+        rethrow;
+      }
       _deleteQuietly(out);
       result = (path: wav, level: 'audio');
     } finally {

@@ -24,9 +24,16 @@ import 'ui/widgets/sonda_logo.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (Platform.isWindows || Platform.isLinux) {
-    // just_audio has no native Windows backend; media_kit (libmpv) provides one.
-    JustAudioMediaKit.ensureInitialized(windows: true, linux: true);
+  if (!Platform.isAndroid) {
+    // just_audio has no native Windows backend; media_kit (libmpv) provides
+    // one. Mac and iPhone use it too, so the equalizer, the analysis and
+    // the Fusión work there the same way as on PC.
+    JustAudioMediaKit.ensureInitialized(
+      windows: true,
+      linux: true,
+      macOS: true,
+      iOS: true,
+    );
     JustAudioMediaKit.title = 'Sonda';
   }
 

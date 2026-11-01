@@ -6,6 +6,12 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      plataformas:
+        description: 'Qué compilar. Mac e iPhone gastan minutos de macOS, que en un repositorio privado cuentan x10.'
+        type: choice
+        options: ['Android y Windows', 'Mac e iPhone', 'Todo']
+        default: 'Android y Windows'
 
 permissions:
   contents: write
@@ -53,6 +59,7 @@ jobs:
   android:
     name: APK Android
     needs: test
+    if: github.event_name != 'workflow_dispatch' || inputs.plataformas != 'Mac e iPhone'
     runs-on: ubuntu-latest
     outputs:
       signed: ${{ steps.firma.outputs.signed }}
@@ -105,6 +112,7 @@ jobs:
   windows:
     name: EXE Windows
     needs: test
+    if: github.event_name != 'workflow_dispatch' || inputs.plataformas != 'Mac e iPhone'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -202,6 +210,84 @@ jobs:
           path: |
             Sonda-Setup.exe
             Sonda-portable.zip
+
+  # Mac e iPhone, solo a mano (Actions › Compilar app › Run workflow): los
+  # minutos de macOS cuentan x10 en un repositorio privado. Sin cuenta de
+  # desarrollador de Apple: el .app va con firma ad hoc dentro de un .dmg y el
+  # .ipa sin firmar, para instalarlo con AltStore o Sideloadly. Se publican en
+  # la release fija «apple» (marcada como prerelease para que «latest» siga
+  # siendo la del apk y el exe):
+  #   https://github.com/Iker2402/Sonda/releases/download/apple/Sonda.dmg
+  #   https://github.com/Iker2402/Sonda/releases/download/apple/Sonda.ipa
+  apple:
+    name: Mac e iPhone
+    needs: test
+    if: github.event_name == 'workflow_dispatch' && inputs.plataformas != 'Android y Windows'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Mac (.dmg)
+        run: |
+          flutter build macos --release
+          app=build/macos/Build/Products/Release/Sonda.app
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app" || echo "::warning::La firma ad hoc no pasa la comprobación estricta"
+          mkdir -p dmg
+          cp -R "$app" dmg/
+          ln -s /Applications dmg/Aplicaciones
+          # hdiutil falla a veces en los runners con "Resource busy": reintenta.
+          for i in 1 2 3 4; do
+            hdiutil create -volname Sonda -srcfolder dmg -ov -format UDZO Sonda.dmg && break
+            sleep $((i * 5))
+          done
+          ls -la Sonda.dmg
+      - name: Comprobar que el .app lleva libmpv y el separador
+        run: |
+          app=build/macos/Build/Products/Release/Sonda.app
+          find "$app/Contents/Frameworks" -maxdepth 1 | sort
+          test -e "$app/Contents/Frameworks/Mpv.framework"
+          find "$app" -name 'libsherpa-onnx-c-api.dylib' | grep -q .
+      - name: iPhone (.ipa sin firmar)
+        run: |
+          flutter build ios --release --no-codesign
+          rm -rf Payload
+          mkdir Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          find Payload/Runner.app/Frameworks -maxdepth 1 | sort
+          test -e Payload/Runner.app/Frameworks/Mpv.framework
+          test -e Payload/Runner.app/Frameworks/SherpaOnnxC.framework
+          zip -qry Sonda.ipa Payload
+          ls -la Sonda.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sonda-apple
+          path: |
+            Sonda.dmg
+            Sonda.ipa
+      # Se compila solo a mano, así que cada compilación buena se publica
+      # (también desde una rama de prueba: la release «apple» es prerelease).
+      - name: Publicar en la release «apple»
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//' | tr -d '[:space:]')
+          notes="Sonda $v para Mac e iPhone (compilada desde ${GITHUB_SHA:0:7}).
+
+          - Mac: Sonda.dmg. Ábrelo, arrastra Sonda a Aplicaciones y la primera vez ábrela desde Ajustes del Sistema › Privacidad y seguridad › Abrir igualmente.
+          - iPhone: Sonda.ipa. Instálala desde el PC con Sideloadly o AltStore y tu Apple ID gratuito (hay que renovarla cada 7 días)."
+          if gh release view apple >/dev/null 2>&1; then
+            gh release edit apple --title "Sonda $v para Mac e iPhone" --notes "$notes" --prerelease
+          else
+            gh release create apple --title "Sonda $v para Mac e iPhone" --notes "$notes" --prerelease --target "$GITHUB_SHA"
+          fi
+          gh release upload apple Sonda.dmg Sonda.ipa --clobber
 
   # Cada push a main con el apk firmado publica (o actualiza) la release de la
   # versión que pone pubspec.yaml, para descargar el apk y el exe directamente

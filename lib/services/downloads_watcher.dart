@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import 'library_service.dart';
 import 'settings_service.dart';
@@ -18,8 +19,12 @@ class DownloadEntry {
   String get sourceKey => '${name.toLowerCase()}|$size';
 }
 
-/// Android only: looks in the public Downloads folder for music or video
-/// files that are not in the library yet and offers to import them.
+/// Looks for music or video files that are not in the library yet and
+/// offers to import them:
+///  - Android: the public Downloads folder.
+///  - iPhone: Sonda's own folder in Archivos (En mi iPhone › Sonda), where
+///    the user copies songs from the PC or other apps. Imported files are
+///    moved into the library, so they do not take the space twice.
 ///
 /// Scans on start and whenever the app comes back to the foreground. The
 /// user can ignore files (remembered by name+size) or switch it off.
@@ -30,7 +35,11 @@ class DownloadsWatcher extends ChangeNotifier with WidgetsBindingObserver {
   final SettingsService settings;
 
   static const _channel = MethodChannel('sonda/downloads');
-  static bool get supported => Platform.isAndroid;
+  static bool get supported => Platform.isAndroid || Platform.isIOS;
+
+  /// Where the new files are looked for, as the user sees it.
+  static String get placeName =>
+      Platform.isIOS ? 'tu carpeta de Sonda' : 'Descargas';
 
   /// New files found in Downloads, newest first.
   List<DownloadEntry> found = const [];
@@ -78,7 +87,31 @@ class DownloadsWatcher extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<bool> _granted() async =>
-      await _channel.invokeMethod<bool>('hasPermission') ?? false;
+      Platform.isIOS ||
+      (await _channel.invokeMethod<bool>('hasPermission') ?? false);
+
+  /// iPhone: the media files in the app's Documents folder (what Archivos
+  /// shows as En mi iPhone › Sonda), in the same shape the Android side
+  /// gives.
+  static Future<List<Map>> _scanDocuments() async {
+    final docs = await getApplicationDocumentsDirectory();
+    final out = <Map>[];
+    await for (final e in docs.list(recursive: true, followLinks: false)) {
+      if (e is! File) continue;
+      final rel = p.relative(e.path, from: docs.path);
+      if (p.split(rel).any((part) => part.startsWith('.'))) continue;
+      final ext = p.extension(e.path).replaceFirst('.', '').toLowerCase();
+      if (!LibraryService.importExtensions.contains(ext)) continue;
+      final st = await e.stat();
+      out.add({
+        'uri': e.path,
+        'name': p.basename(e.path),
+        'size': st.size,
+        'addedAt': st.modified.millisecondsSinceEpoch,
+      });
+    }
+    return out;
+  }
 
   /// Looks for new files. With [request] it asks for the permission first.
   Future<void> scan({bool request = false}) async {
@@ -100,7 +133,9 @@ class DownloadsWatcher extends ChangeNotifier with WidgetsBindingObserver {
       }
       needsPermission = false;
       permanentlyDenied = false;
-      final raw = await _channel.invokeListMethod<Map>('scan') ?? const [];
+      final raw = Platform.isIOS
+          ? await _scanDocuments()
+          : await _channel.invokeListMethod<Map>('scan') ?? const [];
       final known = library.allSongs
           .map((s) => s.sourceKey)
           .whereType<String>()
@@ -139,6 +174,24 @@ class DownloadsWatcher extends ChangeNotifier with WidgetsBindingObserver {
     try {
       await dir.create(recursive: true);
       final paths = <String>[];
+      if (Platform.isIOS) {
+        // Already files of the app: imported straight from where they are.
+        final list = found;
+        final result = await library.importPaths([for (final e in list) e.uri]);
+        // Moved, not copied: each file now in the library leaves the folder.
+        final known = library.allSongs
+            .map((s) => s.sourceKey)
+            .whereType<String>()
+            .toSet();
+        for (final e in list) {
+          if (!known.contains(e.sourceKey)) continue;
+          try {
+            await File(e.uri).delete();
+          } catch (_) {}
+        }
+        found = const [];
+        return result;
+      }
       for (final e in found) {
         final dest = p.join(dir.path, e.name);
         try {

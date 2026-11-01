@@ -358,7 +358,8 @@ Future<void> showImportOptions(BuildContext context) {
   );
 }
 
-/// Android: new music in Downloads, or the one-time question to look there.
+/// New music in Downloads (Android) or in Sonda's folder (iPhone), or the
+/// one-time question to look there.
 class _DownloadsBanner extends StatelessWidget {
   const _DownloadsBanner();
 
@@ -459,8 +460,8 @@ class _DownloadsBanner extends StatelessWidget {
         return banner(
           Icons.download_done_rounded,
           n == 1
-              ? 'Hay un archivo nuevo en Descargas'
-              : 'Hay $n archivos nuevos en Descargas',
+              ? 'Hay un archivo nuevo en ${DownloadsWatcher.placeName}'
+              : 'Hay $n archivos nuevos en ${DownloadsWatcher.placeName}',
           found.take(3).map((e) => e.name).join(' · '),
           [
             TextButton(
