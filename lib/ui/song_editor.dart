@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../models/song.dart';
 import '../services/audio_quality.dart';
+import '../services/library_service.dart';
+import '../services/metadata_cleaner.dart';
 import 'lyrics_editor.dart';
 import 'theme.dart';
 import 'widgets/cover_art.dart';
@@ -24,6 +26,9 @@ class _SongEditorState extends State<SongEditor> {
     text: widget.song.year?.toString() ?? '',
   );
   late final _genre = TextEditingController(text: widget.song.genre ?? '');
+  late final _description = TextEditingController(
+    text: widget.song.description ?? '',
+  );
   bool _busy = false;
 
   static const _swatches = [
@@ -50,6 +55,7 @@ class _SongEditorState extends State<SongEditor> {
     _album.dispose();
     _year.dispose();
     _genre.dispose();
+    _description.dispose();
     super.dispose();
   }
 
@@ -57,11 +63,13 @@ class _SongEditorState extends State<SongEditor> {
     final t = _title.text.trim();
     final a = _artist.text.trim();
     if (t.isNotEmpty) song.title = t;
-    song.artist = a.isEmpty ? 'Artista desconocido' : a;
+    song.artist = a.isEmpty ? LibraryService.unknownArtist : a;
     song.album = _album.text.trim();
-    song.year = int.tryParse(_year.text.trim());
+    song.year = validYear(int.tryParse(_year.text.trim()));
     final g = _genre.text.trim();
     song.genre = g.isEmpty ? null : g;
+    final d = _description.text.trim();
+    song.description = d.isEmpty ? null : d;
     library.update(song);
     if (player.currentSong.value?.id == song.id) player.refreshCurrent();
   }
@@ -159,7 +167,7 @@ class _SongEditorState extends State<SongEditor> {
                   ),
                   Center(
                     child: Text(
-                      'Se recorta en cuadrado automáticamente',
+                      'Se encuadra sola, sin bandas negras',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -202,6 +210,17 @@ class _SongEditorState extends State<SongEditor> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _description,
+                    minLines: 1,
+                    maxLines: 5,
+                    keyboardType: TextInputType.multiline,
+                    decoration: const InputDecoration(
+                      labelText: 'Descripción',
+                      hintText: 'La del vídeo o el archivo, o lo que quieras',
+                    ),
+                  ),
                   const SizedBox(height: 10),
                   Align(
                     alignment: Alignment.centerLeft,
@@ -218,6 +237,7 @@ class _SongEditorState extends State<SongEditor> {
                               _album.text = song.album;
                               _year.text = song.year?.toString() ?? '';
                               _genre.text = song.genre ?? '';
+                              _description.text = song.description ?? '';
                               setState(() => _busy = false);
                               if (player.currentSong.value?.id == song.id) {
                                 player.refreshCurrent();

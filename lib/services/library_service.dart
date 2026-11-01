@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import '../models/song.dart';
 import 'audio_quality.dart';
 import 'media_processing.dart';
+import 'metadata_cleaner.dart';
 
 import 'pcm_decoder.dart';
 import 'spectrum.dart';
@@ -105,6 +106,40 @@ class LibraryService extends ChangeNotifier {
         );
       }
     }
+    _cleanOldTags();
+  }
+
+  static const unknownArtist = 'Artista desconocido';
+
+  /// Once (v1.7.0): songs imported before get the same clean-up as new ones
+  /// ("(Official Video)", VEVO channels, "Artista - Título" in the title,
+  /// year 0...).
+  void _cleanOldTags() {
+    if (settings.tagsCleanedVersion >= 1) return;
+    var changed = false;
+    for (final s in _songs.values) {
+      final c = cleanTags(
+        title: s.title,
+        artist: s.artist == unknownArtist ? null : s.artist,
+        album: s.album,
+        year: s.year,
+        fileName: '',
+      );
+      final artist = c.artist ?? unknownArtist;
+      if (c.title != s.title ||
+          artist != s.artist ||
+          (c.album ?? '') != s.album ||
+          c.year != s.year) {
+        s
+          ..title = c.title
+          ..artist = artist
+          ..album = c.album ?? ''
+          ..year = c.year;
+        changed = true;
+      }
+    }
+    settings.tagsCleanedVersion = 1;
+    if (changed) _scheduleSave();
   }
 
   // ---------------------------------------------------------------- queries
@@ -375,16 +410,17 @@ class LibraryService extends ChangeNotifier {
     final dest = File(p.join(musicDir.path, fileName));
     try {
       await src.copyTo(dest);
+      final original = p.basenameWithoutExtension(src.name);
       final meta = await processMediaFile(
         mediaPath: dest.path,
         coversDir: coversDir.path,
         id: id,
+        originalName: original,
       );
-      final guess = _guessFromFileName(p.basenameWithoutExtension(src.name));
       final song = Song(
         id: id,
-        title: meta.title ?? guess.$2,
-        artist: meta.artist ?? guess.$1 ?? 'Artista desconocido',
+        title: meta.title ?? original,
+        artist: meta.artist ?? unknownArtist,
         album: meta.album ?? '',
         fileName: fileName,
         durationMs: meta.durationMs ?? 0,
@@ -394,7 +430,7 @@ class LibraryService extends ChangeNotifier {
         sourceKey: key,
         year: meta.year,
         genre: meta.genre,
-      );
+      )..description = meta.description;
       // Videos without artwork: the most colourful frame becomes the cover.
       if (song.coverFile == null && song.isVideo) {
         final cover = await _coverFromVideo(id, dest.path);
@@ -426,26 +462,6 @@ class LibraryService extends ChangeNotifier {
       if (await dest.exists()) await dest.delete();
       rethrow;
     }
-  }
-
-  /// "Artist - Title" is the most common naming for downloaded files.
-  (String?, String) _guessFromFileName(String name) {
-    final cleaned = name
-        .replaceAll('_', ' ')
-        .replaceAll(
-          RegExp(
-            r'\s*[\(\[](official|video|audio|lyrics?|letra|hd|hq|4k)[^\)\]]*[\)\]]',
-            caseSensitive: false,
-          ),
-          '',
-        )
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
-    final parts = cleaned.split(RegExp(r'\s+[-–—]\s+'));
-    if (parts.length >= 2) {
-      return (parts.first.trim(), parts.sublist(1).join(' - ').trim());
-    }
-    return (null, cleaned.isEmpty ? name : cleaned);
   }
 
   static Future<String> _readText(File f) async {
@@ -508,9 +524,66 @@ class LibraryService extends ChangeNotifier {
         await coverFromVideo(s);
         onCoverChanged?.call(s);
       }
+      await _recutCovers();
     } finally {
       _videoCoversRunning = false;
     }
+  }
+
+  /// Covers made automatically before v1.7 were cut from the middle, with
+  /// the black bands of videos and thumbnails included. They are made
+  /// again, once, with the smart square: from the picture inside the file
+  /// when there is one (only if it is not square), or from the video's
+  /// frames. Covers the user chose are left alone.
+  Future<void> _recutCovers() async {
+    final done = settings.coversRecut.toSet();
+    if (done.contains('done')) return;
+    final tried = settings.videoCoverTried.toSet();
+    final pending = _songs.values
+        .where((s) => !done.contains(s.id) && _isAutomaticCover(s, tried))
+        .toList();
+    for (final s in pending) {
+      done.add(s.id);
+      settings.coversRecut = done.toList();
+      if (!_songs.containsKey(s.id)) continue;
+      try {
+        final res = await recutEmbeddedCover(
+          mediaPath: musicPath(s),
+          coversDir: coversDir.path,
+          id: s.id,
+        );
+        if (res.cover != null) {
+          _replaceCover(s, res.cover!);
+        } else if (!res.hasPicture && s.isVideo) {
+          await coverFromVideo(s);
+          onCoverChanged?.call(s);
+        }
+      } catch (e) {
+        debugPrint('recut cover ${s.id}: $e');
+      }
+    }
+    settings.coversRecut = ['done'];
+  }
+
+  /// Made by Sonda when the song came in (its file name carries the time it
+  /// was written, within two minutes of the import), or from the video
+  /// frames for songs imported before that existed.
+  static bool _isAutomaticCover(Song s, Set<String> videoCoverTried) {
+    final f = s.coverFile;
+    if (f == null) return false;
+    if (videoCoverTried.contains(s.id)) return true;
+    final m = RegExp(r'_(\d{12,})\.jpg$').firstMatch(f);
+    final at = m == null ? null : int.tryParse(m.group(1)!);
+    return at != null && (at - s.addedAt).abs() < 120000;
+  }
+
+  void _replaceCover(Song s, CoverResult res) {
+    final old = coverPath(s);
+    s.coverFile = res.fileName;
+    s.seedColor = res.seedColor;
+    update(s);
+    if (old != null) _deleteQuietly(old);
+    onCoverChanged?.call(s);
   }
 
   /// Lets the player refresh the notification artwork after a new cover.
@@ -579,6 +652,10 @@ class LibraryService extends ChangeNotifier {
       mediaPath: musicPath(s),
       coversDir: coversDir.path,
       id: s.id,
+      // Without tags, what the song is called now stays.
+      originalName: s.artist == unknownArtist
+          ? s.title
+          : '${s.artist} - ${s.title}',
     );
     final changed = <String>[];
     if (meta.title != null && meta.title != s.title) {
@@ -600,6 +677,10 @@ class LibraryService extends ChangeNotifier {
     if (meta.genre != null && meta.genre != s.genre) {
       s.genre = meta.genre;
       changed.add('género');
+    }
+    if (meta.description != null && meta.description != s.description) {
+      s.description = meta.description;
+      changed.add('descripción');
     }
     if (meta.coverFile != null) {
       if (s.coverFile == null) {

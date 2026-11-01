@@ -6,6 +6,15 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.7.0': [
+    'Nuevo inicio: solo la S de Sonda, que se llena con el espectro de la canción y se abre justo cuando la canción explota (el estribillo o el drop). La música sigue sonando desde ahí.',
+    'Inicio con más estilo: saludo con la fecha, botones nuevos y todo entra con una animación suave.',
+    'Fondo de luces que siguen la música en las canciones sin vídeo: laten con el bombo, crecen con la intensidad y cambian de color según el tipo de música (más cálidas con mucho bajo, más frías en canciones suaves). También detrás del reproductor.',
+    'Portadas de vídeo mejor encuadradas: sin las bandas negras de los vídeos y miniaturas, y centradas en lo importante (caras, colores, detalle). Si el mp4 trae portada, se usa esa. Las que hizo Sonda antes se rehacen solas una vez.',
+    'Títulos y artistas mucho más limpios: fuera «(Official Video)», «[4K]», «VEVO», «- Topic», los nombres de conversores y los códigos de YouTube. Se corrigen los acentos rotos y los años imposibles, y se arreglan también las canciones que ya tenías.',
+    'Descripción de cada canción (la que traen los vídeos de YouTube y los comentarios del archivo), editable en «Editar canción».',
+    'Sonda gasta menos con varias animaciones a la vez: todas cambian en el mismo fotograma.',
+  ],
   '1.6.0': [
     'Sonido 360°: sonido envolvente para auriculares, como si la música sonara desde altavoces a tu alrededor en una sala. Está en el botón de sonido del reproductor, con su intensidad.',
     'Realce: devuelve parte de los agudos que pierden los archivos comprimidos (los mp3 y mp4 sacados de YouTube). Se ajusta solo a lo que le falta a cada canción.',

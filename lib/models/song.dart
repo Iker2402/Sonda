@@ -100,6 +100,9 @@ class Song {
   /// Bitrate the file claims, in kbps (audio files only).
   int? bitrateKbps;
 
+  /// Description or comment from the file's tags (or written by the user).
+  String? description;
+
   bool get isVideo =>
       videoExtensions.contains(p.extension(fileName).toLowerCase());
 
@@ -176,6 +179,7 @@ class Song {
     'loudnessDb': loudnessDb,
     'cutoffHz': cutoffHz,
     'bitrateKbps': bitrateKbps,
+    if (description != null) 'description': description,
   };
 
   factory Song.fromJson(Map<String, dynamic> j) =>
@@ -205,7 +209,8 @@ class Song {
         ..spectrumFile = j['spectrumFile'] as String?
         ..loudnessDb = (j['loudnessDb'] as num?)?.toDouble()
         ..cutoffHz = j['cutoffHz'] as int?
-        ..bitrateKbps = j['bitrateKbps'] as int?;
+        ..bitrateKbps = j['bitrateKbps'] as int?
+        ..description = j['description'] as String?;
 }
 
 class Playlist {

@@ -113,6 +113,14 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     d.bandsAt(_player.position, out);
   }
 
+  /// Overall loudness (0..1, relative to the song's loudest moment) of the
+  /// current song at its current position; 0 when paused or not analysed.
+  double currentLevel() {
+    final d = spectrum.value;
+    if (d == null || !_player.playing) return 0;
+    return d.levelAt(_player.position);
+  }
+
   /// Starts [song] at [at] with a short fade-in and queues the rest of
   /// [others] after it, so the music simply carries on after the splash.
   Future<void> startFromSplash(

@@ -196,6 +196,17 @@ class SettingsService extends ChangeNotifier {
   set animatedTaskbarIcon(bool v) =>
       _set(() => _prefs.setBool('animatedTaskbarIcon', v));
 
+  /// Version of the one-time tag clean-up already applied to the library.
+  int get tagsCleanedVersion => _prefs.getInt('tagsCleaned') ?? 0;
+  set tagsCleanedVersion(int v) => _prefs.setInt('tagsCleaned', v);
+
+  /// Automatic covers already cut again with the smart square (v1.7);
+  /// 'done' once all of them are.
+  List<String> get coversRecut =>
+      _prefs.getStringList('coversRecut') ?? const [];
+  set coversRecut(List<String> v) =>
+      _prefs.setStringList('coversRecut', v.take(5000).toList());
+
   String? get lastSeenVersion => _prefs.getString('lastSeenVersion');
   set lastSeenVersion(String v) => _prefs.setString('lastSeenVersion', v);
 

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../app_state.dart';
 import '../../models/song.dart';
 import '../../services/power.dart';
+import 'music_aura.dart';
 import 'now_playing_video.dart';
 
 /// Knows whether a full page (Now Playing, an editor...) covers the main
@@ -48,13 +49,16 @@ class CoverWatcher extends NavigatorObserver with ChangeNotifier {
 
 final coverWatcher = CoverWatcher();
 
-/// The video that is playing, behind the whole main screen: cropped to fill
-/// (no black bars on a phone held upright), blurred and tinted with the
-/// app's background colour so everything on top stays readable.
+/// Behind the whole main screen, what is playing:
+///  - a video: the video itself, cropped to fill (no black bars on a phone
+///    held upright), blurred and tinted with the app's background colour so
+///    everything on top stays readable;
+///  - any other song: colour lights that follow the music ([MusicAura]).
 ///
-/// Only decodes while it can be seen: not in Ajustes, not under another
-/// page, not with the app in the background or minimised, and not with
-/// "Fondos animados" switched off or in light mode.
+/// Nothing moves while it cannot be seen: not in Ajustes, not under another
+/// page, not with the app in the background or minimised. With "Fondos
+/// animados" switched off the colours stay still and the video is not
+/// decoded; light mode leaves the plain background.
 class VideoBackdrop extends StatelessWidget {
   const VideoBackdrop({super.key, required this.active});
 
@@ -72,20 +76,33 @@ class VideoBackdrop extends StatelessWidget {
       ]),
       builder: (context, _) {
         final current = player.currentSong.value;
-        final video = current != null && current.isVideo ? current : null;
         final power = Power.instance;
-        final show =
-            video != null &&
-            active &&
-            power.visible &&
+        final seen = active && power.visible && !coverWatcher.covered;
+        final video =
+            current != null &&
+            current.isVideo &&
+            seen &&
             !power.lite &&
-            !coverWatcher.covered &&
             settings.animatedBackground;
+        final Widget child;
+        // Light mode: the plain background (a picture behind the whole
+        // window costs every frame on PCs without a graphics card).
+        if (current == null || !seen || (power.lite && !video)) {
+          child = const SizedBox.expand(key: ValueKey('nada'));
+        } else if (video) {
+          child = _Picture(key: ValueKey(current.id), song: current);
+        } else {
+          // One key for every song, so the colours flow from one song to
+          // the next instead of starting again.
+          child = MusicAura(
+            key: const ValueKey('aura'),
+            song: current,
+            strength: 0.8,
+          );
+        }
         return AnimatedSwitcher(
           duration: const Duration(milliseconds: 600),
-          child: show
-              ? _Picture(key: ValueKey(video.id), song: video)
-              : const SizedBox.expand(key: ValueKey('sin-video')),
+          child: child,
         );
       },
     );

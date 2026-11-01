@@ -152,6 +152,10 @@ class Power extends ChangeNotifier {
 /// the GPU draw the whole window again. With the timer, the window is only
 /// redrawn when the animation really moves.
 ///
+/// All pacers share one timer, so several animations on screen (the bars,
+/// the background lights, the logo) change in the same frame: 30 frames a
+/// second in total, not 30 for each of them.
+///
 /// Runs while [start]ed, the app is visible and [enabled] (set it from
 /// `TickerMode.valuesOf(context).enabled`, false under another page). [onFrame] gets the
 /// seconds since the previous frame and returns false to stop.
@@ -161,15 +165,17 @@ class FramePacer {
   }
 
   final bool Function(double dt) onFrame;
-  Timer? _timer;
-  int _timerFps = 0;
   bool _wanted = false;
   bool _enabled = true;
   bool _disposed = false;
-  final _clock = Stopwatch();
   int _lastUs = 0;
 
-  bool get running => _timer != null;
+  static final _active = <FramePacer>{};
+  static Timer? _timer;
+  static int _timerFps = 0;
+  static final _clock = Stopwatch()..start();
+
+  bool get running => _active.contains(this);
 
   set enabled(bool v) {
     if (v == _enabled) return;
@@ -190,24 +196,43 @@ class FramePacer {
   void _sync() {
     final power = Power.instance;
     final run = _wanted && _enabled && power.visible && !_disposed;
-    if (run && (_timer == null || _timerFps != power.fps)) {
-      _timer?.cancel();
-      _timerFps = power.fps;
-      _clock.start();
-      _lastUs = _clock.elapsedMicroseconds - 1000000 ~/ _timerFps;
-      _timer = Timer.periodic(
-        Duration(microseconds: 1000000 ~/ _timerFps),
-        (_) => _tick(),
-      );
-      _tick();
-    } else if (!run && _timer != null) {
-      _timer!.cancel();
-      _timer = null;
+    if (run && !running) {
+      _active.add(this);
+      _lastUs = _clock.elapsedMicroseconds - 1000000 ~/ power.fps;
+      _updateTimer();
+      _tick(_clock.elapsedMicroseconds);
+    } else if (!run && running) {
+      _active.remove(this);
+      _updateTimer();
+    } else {
+      // The frame rate may have changed (light mode).
+      _updateTimer();
     }
   }
 
-  void _tick() {
+  static void _updateTimer() {
+    final fps = Power.instance.fps;
+    if (_active.isEmpty) {
+      _timer?.cancel();
+      _timer = null;
+    } else if (_timer == null || _timerFps != fps) {
+      _timer?.cancel();
+      _timerFps = fps;
+      _timer = Timer.periodic(
+        Duration(microseconds: 1000000 ~/ fps),
+        (_) => _tickAll(),
+      );
+    }
+  }
+
+  static void _tickAll() {
     final now = _clock.elapsedMicroseconds;
+    for (final p in List.of(_active)) {
+      if (_active.contains(p)) p._tick(now);
+    }
+  }
+
+  void _tick(int now) {
     final dt = ((now - _lastUs) / 1e6).clamp(0.0, 0.25);
     _lastUs = now;
     if (!onFrame(dt)) stop();
@@ -215,8 +240,8 @@ class FramePacer {
 
   void dispose() {
     _disposed = true;
-    _timer?.cancel();
-    _timer = null;
+    _active.remove(this);
+    _updateTimer();
     Power.instance.removeListener(_sync);
   }
 }

@@ -8,6 +8,10 @@ import 'package:image/image.dart' as img;
 import 'package:material_color_utilities/material_color_utilities.dart';
 import 'package:path/path.dart' as p;
 
+import 'cover_crop.dart';
+import 'metadata_cleaner.dart';
+import 'mp4_tags.dart';
+
 /// Heavy work (tag parsing, image decoding) runs in a background isolate so
 /// the UI never stutters while importing.
 class ProcessedMedia {
@@ -21,8 +25,10 @@ class ProcessedMedia {
     this.lyrics,
     this.year,
     this.genre,
+    this.description,
   });
   final String? title;
+  final String? description;
   final int? year;
   final String? genre;
   final String? artist;
@@ -41,11 +47,14 @@ class CoverResult {
 
 const coverSize = 640;
 
-/// Reads tags and embedded artwork from an audio/video file.
+/// Reads tags and embedded artwork from an audio/video file and cleans them
+/// (see [cleanTags]). [originalName] is the file name the user imported,
+/// without extension: it fills in what the tags lack.
 Future<ProcessedMedia> processMediaFile({
   required String mediaPath,
   required String coversDir,
   required String id,
+  String originalName = '',
 }) {
   return Isolate.run(() async {
     AudioMetadata? meta;
@@ -68,21 +77,89 @@ Future<ProcessedMedia> processMediaFile({
       return (t == null || t.isEmpty) ? null : t;
     }
 
-    return ProcessedMedia(
-      title: clean(meta?.title),
-      artist: clean(meta?.artist),
+    final extra = _extraTags(mediaPath);
+    final tags = cleanTags(
+      title: clean(meta?.title) ?? extra.title,
+      artist: clean(meta?.artist) ?? extra.artist,
       album: clean(meta?.album),
+      year: meta?.year?.year,
+      date: extra.date,
+      description: extra.description,
+      fileName: originalName,
+    );
+    return ProcessedMedia(
+      title: tags.title.isEmpty ? null : tags.title,
+      artist: tags.artist,
+      album: tags.album,
       durationMs: meta?.duration?.inMilliseconds,
       coverFile: cover?.fileName,
       seedColor: cover?.seedColor,
       lyrics: clean(meta?.lyrics),
-      year: meta?.year?.year,
+      year: tags.year,
       genre: clean(meta?.genres.firstOrNull),
+      description: tags.description,
     );
   });
 }
 
-/// Crops any picture to a square, resizes it and stores it as JPEG.
+/// What the general tag reader leaves out: the description and comment
+/// (and, for MP4, the date as written).
+({String? title, String? artist, String? date, String? description}) _extraTags(
+  String path,
+) {
+  final ext = p.extension(path).toLowerCase();
+  if (const {'.mp4', '.m4a', '.m4v', '.mov', '.aac'}.contains(ext)) {
+    final t = readMp4TextTags(path);
+    return (
+      title: t['\u00A9nam'],
+      artist: t['\u00A9ART'] ?? t['aART'],
+      date: t['\u00A9day'],
+      description: t['ldes'] ?? t['desc'] ?? t['\u00A9cmt'],
+    );
+  }
+  String? description;
+  String? date;
+  String? text(Object? v) {
+    final t = v?.toString().replaceAll('\u0000', '').trim();
+    return t == null || t.isEmpty ? null : t;
+  }
+
+  try {
+    // Mp3Metadata (COMM frames, TXXX) or VorbisMetadata (FLAC, Ogg, Opus).
+    final dynamic all = readAllMetadata(File(path), getImage: false);
+    if (ext == '.mp3') {
+      // The year as written ("2023", or "20230728", which the general
+      // reader turns into a nonsense date).
+      date = text(all.year) ?? text(all.date);
+      final custom = all.customMetadata as Map<String, String>;
+      String? fromCustom(Set<String> keys) {
+        for (final e in custom.entries) {
+          if (keys.contains(e.key.toLowerCase())) return text(e.value);
+        }
+        return null;
+      }
+
+      description = fromCustom(const {'description', 'desc'});
+      for (final c in all.comments as List) {
+        final short = (c.shortDescription as String?) ?? '';
+        if (short.toLowerCase().startsWith('itun')) continue;
+        description ??= text(c.text);
+      }
+      // Some files keep the comment among the custom fields.
+      description ??= fromCustom(const {'comment', 'comm'});
+    } else if (const {'.flac', '.ogg', '.opus'}.contains(ext)) {
+      final d = all.description as List<String>;
+      final c = all.comment as List<String>;
+      description = d.isNotEmpty ? d.first : (c.isNotEmpty ? c.first : null);
+    }
+  } catch (_) {
+    description = null;
+  }
+  return (title: null, artist: null, date: date, description: description);
+}
+
+/// Cuts any picture to its best square ([smartSquare]), resizes it and
+/// stores it as JPEG.
 Future<CoverResult?> processCoverImage({
   required Uint8List bytes,
   required String coversDir,
@@ -101,8 +178,47 @@ Future<CoverResult?> _writeCover(
   return _writeCoverImage(decoded, coversDir, id);
 }
 
-/// Picks the most colourful frame (and, for wide videos, the most colourful
-/// square inside it: left, centre or right) and stores it as the cover.
+/// Cuts the picture embedded in a song again with [smartSquare], for covers
+/// made before it existed. [hasPicture] is false when the file has none;
+/// [cover] is null when the picture was already square (nothing changes).
+Future<({bool hasPicture, CoverResult? cover})> recutEmbeddedCover({
+  required String mediaPath,
+  required String coversDir,
+  required String id,
+}) {
+  return Isolate.run(() async {
+    Picture? pic;
+    try {
+      final pics = readMetadata(File(mediaPath), getImage: true).pictures;
+      if (pics.isNotEmpty) {
+        pic = pics.firstWhere(
+          (x) => x.pictureType == PictureType.coverFront,
+          orElse: () => pics.first,
+        );
+      }
+    } catch (_) {
+      pic = null;
+    }
+    if (pic == null) return (hasPicture: false, cover: null);
+    final decoded = img.decodeImage(pic.bytes);
+    if (decoded == null) return (hasPicture: false, cover: null);
+    final long = math.max(decoded.width, decoded.height);
+    final short = math.min(decoded.width, decoded.height);
+    final box = contentBox(decoded);
+    final hasBars = box.width != decoded.width || box.height != decoded.height;
+    if (long <= short * 1.02 && !hasBars) {
+      return (hasPicture: true, cover: null);
+    }
+    return (
+      hasPicture: true,
+      cover: await _writeCoverImage(decoded, coversDir, id),
+    );
+  });
+}
+
+/// Picks the best frame as the cover: each frame is first cut to its best
+/// square (without black bands, on the part with most to see, see
+/// [smartSquare]), then the most colourful and well exposed one wins.
 Future<CoverResult?> coverFromVideoFrames({
   required List<Uint8List> frames,
   required String coversDir,
@@ -114,23 +230,13 @@ Future<CoverResult?> coverFromVideoFrames({
     for (final bytes in frames) {
       final frame = img.decodeImage(bytes);
       if (frame == null) continue;
-      final side = math.min(frame.width, frame.height);
-      final offsets = frame.width > frame.height
-          ? [(frame.width - side) ~/ 2, 0, frame.width - side]
-          : [(frame.height - side) ~/ 2];
-      for (final o in offsets) {
-        final crop = frame.width > frame.height
-            ? img.copyCrop(frame, x: o, y: 0, width: side, height: side)
-            : img.copyCrop(frame, x: 0, y: o, width: side, height: side);
-        final score = videoFrameScore(
-          img.copyResize(crop, width: 48, height: 48),
-        );
-        // A small bonus for the centre: that is usually where the action is.
-        final s = o == offsets.first ? score * 1.08 : score;
-        if (s > bestScore) {
-          bestScore = s;
-          best = crop;
-        }
+      final square = smartSquare(frame);
+      final score = videoFrameScore(
+        img.copyResize(square, width: 48, height: 48),
+      );
+      if (score > bestScore) {
+        bestScore = score;
+        best = square;
       }
     }
     if (best == null) return null;
@@ -180,13 +286,15 @@ Future<CoverResult?> _writeCoverImage(
   String coversDir,
   String id,
 ) async {
-  final square = img.copyResizeCropSquare(
-    decoded,
-    size: decoded.width < coverSize || decoded.height < coverSize
-        ? (decoded.width < decoded.height ? decoded.width : decoded.height)
-        : coverSize,
-    interpolation: img.Interpolation.cubic,
-  );
+  final cut = smartSquare(decoded);
+  final square = cut.width > coverSize
+      ? img.copyResize(
+          cut,
+          width: coverSize,
+          height: coverSize,
+          interpolation: img.Interpolation.cubic,
+        )
+      : cut;
   // Version the file name so Flutter's image cache picks up changes.
   final name = '${id}_${DateTime.now().millisecondsSinceEpoch}.jpg';
   await File(p.join(coversDir, name))

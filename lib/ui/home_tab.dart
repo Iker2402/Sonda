@@ -5,6 +5,7 @@ import '../models/song.dart';
 import 'home_screen.dart';
 import 'playlists_screen.dart';
 import 'widgets/cover_art.dart';
+import 'widgets/entrance.dart';
 import 'widgets/spectrum_bars.dart';
 import 'widgets/song_tile.dart';
 
@@ -33,69 +34,76 @@ class HomeTab extends StatelessWidget {
         final scroll = CustomScrollView(
           slivers: [
             SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 12, 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _greeting,
-                        style: theme.textTheme.headlineMedium,
+              child: Entrance(
+                index: 0,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 22, 12, 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(child: _Greeting(greeting: _greeting)),
+                      IconButton.filledTonal(
+                        tooltip: 'Importar música',
+                        icon: const Icon(Icons.add_rounded),
+                        onPressed: () => showImportOptions(context),
                       ),
-                    ),
-                    IconButton.filledTonal(
-                      tooltip: 'Importar música',
-                      icon: const Icon(Icons.add_rounded),
-                      onPressed: () => showImportOptions(context),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
             SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _BigAction(
-                        icon: Icons.shuffle_rounded,
-                        label: 'Aleatorio',
-                        onTap: () =>
-                            player.playSongs(library.allSongs, shuffle: true),
+              child: Entrance(
+                index: 1,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _BigAction(
+                          icon: Icons.shuffle_rounded,
+                          label: 'Aleatorio',
+                          onTap: () =>
+                              player.playSongs(library.allSongs, shuffle: true),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _BigAction(
-                        icon: Icons.favorite_rounded,
-                        label: 'Favoritas',
-                        tonal: true,
-                        onTap: favs.isEmpty
-                            ? () => ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Marca canciones con ♥ para tenerlas aquí',
-                                  ),
-                                ),
-                              )
-                            : () => player.playSongs(favs, shuffle: true),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _BigAction(
+                          icon: Icons.favorite_rounded,
+                          label: 'Favoritas',
+                          tonal: true,
+                          onTap: favs.isEmpty
+                              ? () => ScaffoldMessenger.of(context)
+                                    .showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Marca canciones con ♥ para tenerlas aquí',
+                                        ),
+                                      ),
+                                    )
+                              : () => player.playSongs(favs, shuffle: true),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
             if (recent.isNotEmpty) ...[
-              _header(context, 'Seguir escuchando'),
-              _ContinueRow(songs: recent),
+              _header(context, 'Seguir escuchando', index: 2),
+              SliverToBoxAdapter(
+                child: Entrance(index: 3, child: _Carousel(songs: recent)),
+              ),
             ],
             if (favs.isNotEmpty) ...[
-              _header(context, 'Tus favoritas'),
-              SliverToBoxAdapter(child: _Carousel(songs: favs)),
+              _header(context, 'Tus favoritas', index: 4),
+              SliverToBoxAdapter(
+                child: Entrance(index: 5, child: _Carousel(songs: favs)),
+              ),
             ],
             if (library.playlists.isNotEmpty) ...[
               _header(context, 'Tus listas'),
@@ -118,6 +126,7 @@ class HomeTab extends StatelessWidget {
             _header(
               context,
               'Añadidas recientemente',
+              index: 6,
               action: TextButton(
                 onPressed: onGoToSongs,
                 child: const Text('Ver todo'),
@@ -125,9 +134,12 @@ class HomeTab extends StatelessWidget {
             ),
             SliverList.builder(
               itemCount: newest.length,
-              itemBuilder: (context, i) => SongTile(
-                song: newest[i],
-                onTap: () => player.playSongs(newest, start: i),
+              itemBuilder: (context, i) => Entrance(
+                index: 7 + i,
+                child: SongTile(
+                  song: newest[i],
+                  onTap: () => player.playSongs(newest, start: i),
+                ),
               ),
             ),
             const SliverToBoxAdapter(child: SizedBox(height: 16)),
@@ -157,12 +169,34 @@ class HomeTab extends StatelessWidget {
     );
   }
 
-  Widget _header(BuildContext context, String text, {Widget? action}) =>
-      SliverToBoxAdapter(
+  Widget _header(
+    BuildContext context,
+    String text, {
+    Widget? action,
+    int index = 2,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return SliverToBoxAdapter(
+      child: Entrance(
+        index: index,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 8, 10),
+          padding: const EdgeInsets.fromLTRB(20, 22, 8, 10),
           child: Row(
             children: [
+              // A short accent line in the song's colours.
+              Container(
+                width: 4,
+                height: 20,
+                margin: const EdgeInsets.only(right: 10),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(2),
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [scheme.primary, scheme.tertiary],
+                  ),
+                ),
+              ),
               Expanded(
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
@@ -170,7 +204,10 @@ class HomeTab extends StatelessWidget {
                   child: Text(
                     text,
                     maxLines: 1,
-                    style: Theme.of(context).textTheme.titleLarge,
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.2,
+                    ),
                   ),
                 ),
               ),
@@ -178,7 +215,9 @@ class HomeTab extends StatelessWidget {
             ],
           ),
         ),
-      );
+      ),
+    );
+  }
 }
 
 class _BigAction extends StatelessWidget {
@@ -196,32 +235,73 @@ class _BigAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final bg = tonal ? scheme.secondaryContainer : scheme.primary;
-    final fg = tonal ? scheme.onSecondaryContainer : scheme.onPrimary;
-    return Material(
-      color: bg,
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-          child: Row(
-            children: [
-              Icon(icon, color: fg),
-              const SizedBox(width: 10),
-              Flexible(
-                child: Text(
-                  label,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: fg,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 15,
-                  ),
-                ),
+    final fg = tonal ? scheme.onSurface : scheme.onPrimary;
+    final radius = BorderRadius.circular(22);
+    final decoration = tonal
+        ? BoxDecoration(
+            borderRadius: radius,
+            color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
+            border: Border.all(color: scheme.primary.withValues(alpha: 0.35)),
+          )
+        : BoxDecoration(
+            borderRadius: radius,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                scheme.primary,
+                Color.lerp(scheme.primary, scheme.tertiary, 0.55)!,
+              ],
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: scheme.primary.withValues(alpha: 0.35),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
               ),
             ],
+          );
+    return DecoratedBox(
+      decoration: decoration,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            child: Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: (tonal ? scheme.primary : Colors.white).withValues(
+                      alpha: tonal ? 0.18 : 0.22,
+                    ),
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 19,
+                    color: tonal ? scheme.primary : fg,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Text(
+                    label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: fg,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 15.5,
+                      letterSpacing: 0.1,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -229,14 +309,74 @@ class _BigAction extends StatelessWidget {
   }
 }
 
-/// "Seguir escuchando" carousel.
-class _ContinueRow extends StatelessWidget {
-  const _ContinueRow({required this.songs});
-  final List<Song> songs;
+/// Today's date in small capitals over a big greeting in the song's
+/// colours.
+class _Greeting extends StatelessWidget {
+  const _Greeting({required this.greeting});
+  final String greeting;
+
+  static const _days = [
+    'lunes',
+    'martes',
+    'miércoles',
+    'jueves',
+    'viernes',
+    'sábado',
+    'domingo',
+  ];
+  static const _months = [
+    'enero',
+    'febrero',
+    'marzo',
+    'abril',
+    'mayo',
+    'junio',
+    'julio',
+    'agosto',
+    'septiembre',
+    'octubre',
+    'noviembre',
+    'diciembre',
+  ];
 
   @override
-  Widget build(BuildContext context) =>
-      SliverToBoxAdapter(child: _Carousel(songs: songs));
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final now = DateTime.now();
+    final date =
+        '${_days[now.weekday - 1]}, ${now.day} de ${_months[now.month - 1]}';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          date.toUpperCase(),
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: scheme.primary,
+            letterSpacing: 1.8,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 2),
+        ShaderMask(
+          blendMode: BlendMode.srcIn,
+          shaderCallback: (r) => LinearGradient(
+            colors: [scheme.onSurface, scheme.primary, scheme.tertiary],
+            stops: const [0, 0.65, 1],
+          ).createShader(r),
+          child: Text(
+            greeting,
+            style: theme.textTheme.headlineLarge?.copyWith(
+              fontWeight: FontWeight.w900,
+              letterSpacing: -0.8,
+              height: 1.05,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _Carousel extends StatelessWidget {

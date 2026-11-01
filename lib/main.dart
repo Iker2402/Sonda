@@ -18,6 +18,7 @@ import 'services/settings_service.dart';
 import 'services/sync_service.dart';
 import 'services/whisper_service.dart';
 import 'ui/app.dart';
+import 'ui/widgets/entrance.dart';
 import 'ui/widgets/sonda_logo.dart';
 
 Future<void> main(List<String> args) async {
@@ -72,6 +73,12 @@ Future<void> main(List<String> args) async {
   _whenVisible(const Duration(seconds: 5), library.scheduleVideoCovers);
 
   runApp(MusicApp(showSplash: settings.splashEnabled));
+  if (!settings.splashEnabled) {
+    // No splash: the entrance animations start with the first frame.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => appRevealed.value = true,
+    );
+  }
 
   if (DownloadsWatcher.supported) {
     _whenVisible(Duration.zero, downloads.init);
