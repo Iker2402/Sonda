@@ -11,8 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
-import 'package:sonda/services/fusion/fusion_mixer.dart';
-import 'package:sonda/services/fusion/fusion_plan.dart';
+import 'package:sonda/services/fusion/fusion_engine.dart';
+import 'package:sonda/services/fusion/fusion_arrange.dart';
 import 'package:sonda/services/fusion/fusion_render.dart';
 import 'package:sonda/services/sound_service.dart';
 
@@ -95,28 +95,6 @@ void main() {
 
   group('fusion file', () {
     late String video, cover, wav;
-    // Four seconds; the second song from 1 s, at 1.05x.
-    final plan = FusionPlan(
-      durationSec: 4,
-      bpm: 120,
-      beatSec: 0,
-      speedB: 1.05,
-      semitonesB: 0,
-      offsetSec: 1,
-      bStart: 1,
-      bEnd: 4,
-      fadeInSec: 0.5,
-      fadeOutSec: 0,
-      gainA: 0.7,
-      gainB: 0.7,
-    );
-    // Second song's picture: none before 1 s, 90 % from 2 s.
-    const step = 0.2;
-    final weights = Float32List.fromList([
-      for (var i = 0; i <= 20; i++)
-        (i * step < 1 ? 0 : ((i * step - 1) * 0.9).clamp(0.0, 0.9)).toDouble(),
-    ]);
-
     setUpAll(() async {
       if (skip != null) return;
       // The mixed sound: a 440 Hz tone.
@@ -154,6 +132,14 @@ void main() {
       expect(err, isNull);
     });
 
+    // Four seconds: the first song's picture for a second and a half,
+    // the second's until 3 s, the first's again (from its 3.5 s).
+    const cuts = [
+      VisualCut(0, 0, 1.5, 0),
+      VisualCut(1, 1.5, 3, 0.5),
+      VisualCut(0, 3, 4, 3.5),
+    ];
+
     Future<String> render(String name, FusionVisual a, FusionVisual b) async {
       final out = p.join(dir.path, name);
       final progress = <double>[];
@@ -161,11 +147,10 @@ void main() {
         FusionRenderJob(
           wavPath: wav,
           outPath: out,
-          a: a,
-          b: b,
-          plan: plan,
-          weights: weights,
-          stepSec: step,
+          visuals: [a, b],
+          cuts: cuts,
+          durationSec: 4,
+          workDir: dir.path,
           width: 320,
           height: 180,
         ),
@@ -176,7 +161,7 @@ void main() {
     }
 
     test(
-      'video with a cover on top, mixed by the weights',
+      'the picture follows the parts: video, cover, video',
       () async {
         final out = await render(
           'fusión;1.mp4',
@@ -190,21 +175,22 @@ void main() {
 
         final frames = await _frames(out, dir.path);
         expect(frames.count, inInclusiveRange(118, 122));
-        // Only the base's video before the second song comes in; nearly
-        // all cover at the end.
         final early = frames.greenness(15);
+        final middle = frames.greenness(65);
         final late = frames.greenness(105);
         // ignore: avoid_print
-        print('verde al principio $early, al final $late');
+        print('verde: $early, $middle, $late');
+        // Green is the cover (0 = pure green).
         expect(early, greaterThan(50));
-        expect(late, lessThan(25));
+        expect(middle, lessThan(25));
+        expect(late, greaterThan(50));
       },
       skip: skip,
       timeout: const Timeout(Duration(minutes: 2)),
     );
 
     test(
-      'cover as the base, video on top, delayed and faster',
+      'cover first, then the video from where the plan says',
       () async {
         final out = await render(
           'fusión 2.mp4',
@@ -213,9 +199,9 @@ void main() {
         );
         final frames = await _frames(out, dir.path);
         expect(frames.count, inInclusiveRange(118, 122));
-        // The cover alone first, the video showing through at the end.
-        expect(frames.greenness(15), lessThan(15));
-        expect(frames.greenness(105), greaterThan(40));
+        expect(frames.greenness(15), lessThan(25));
+        expect(frames.greenness(65), greaterThan(50));
+        expect(frames.greenness(105), lessThan(25));
       },
       skip: skip,
       timeout: const Timeout(Duration(minutes: 2)),

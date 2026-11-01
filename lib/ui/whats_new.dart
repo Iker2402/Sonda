@@ -6,6 +6,14 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.11.0': [
+    'La Fusión, hecha de nuevo: ya no es una voz encima de la música de otra. Ahora crea una canción nueva con las dos: Sonda encuentra las partes de cada una (intro, estrofas, estribillos, puente, final) y las va alternando, cada una a su ritmo, como en un mashup de verdad.',
+    'Las partes se unen como lo haría un DJ: mezcla con cambio de graves cuando los ritmos casan, eco, subida con ruido y filtro, parón de plato, la voz sola antes de que entre la música, o la voz de una cantando sobre la batería de la otra.',
+    'Si las dos encajan en tempo y tono, hay un estribillo mashup: la música de una con la voz de la otra, a su ritmo y en su tono.',
+    'Antes de guardar ves la fusión parte por parte, la escuchas entera y tocas cualquier parte para saltar a ella. Puedes elegir la duración (corta, normal o larga), el reparto entre las dos canciones y pedir «Otra versión».',
+    'El vídeo va siguiendo a la canción que suena en cada parte.',
+    'Sonda para Linux: un AppImage que se descarga y se abre sin instalar nada.',
+  ],
   '1.10.0': [
     'Sonda para Mac e iPhone, gratis y sin pasar por la App Store. Mac: un .dmg; arrastra Sonda a Aplicaciones. iPhone: se instala desde el PC con Sideloadly o AltStore y tu Apple ID gratuito (Apple obliga a renovarla cada 7 días).',
     'iPhone: copia canciones o vídeos a Archivos › En mi iPhone › Sonda (desde el PC con el cable, por AirDrop o desde otras apps) y Sonda te ofrece importarlos. Al importarlos se mueven a tu música, así no ocupan el doble.',

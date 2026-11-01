@@ -2,12 +2,13 @@ import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:typed_data';
+import 'dart:math';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 
-import 'fusion_plan.dart';
+import 'fusion_arrange.dart';
 
 /// The picture of one song in the fusion: its video, or else its cover (a
 /// still), or nothing.
@@ -25,41 +26,45 @@ class FusionRenderJob {
   FusionRenderJob({
     required this.wavPath,
     required this.outPath,
-    required this.a,
-    required this.b,
-    required this.plan,
-    required this.weights,
-    required this.stepSec,
+    required this.visuals,
+    required this.cuts,
+    required this.durationSec,
+    required this.workDir,
     this.width = 1280,
     this.height = 720,
   });
 
-  /// The mixed sound (see mixFusionToWav).
+  /// The mixed sound.
   final String wavPath;
 
-  /// .mp4 when any of the two has a video, .m4a otherwise.
+  /// .mp4 when any of the songs has a video, .m4a otherwise.
   final String outPath;
-  final FusionVisual a, b;
-  final FusionPlan plan;
 
-  /// How much of the second song's picture shows, every [stepSec].
-  final Float32List weights;
-  final double stepSec;
+  /// Each song's picture.
+  final List<FusionVisual> visuals;
+
+  /// Whose picture shows when (and from where in its video).
+  final List<VisualCut> cuts;
+  final double durationSec;
+
+  /// Where pieces of the picture can be written meanwhile.
+  final String workDir;
   final int width, height;
 
-  bool get hasVideo => a.isVideo || b.isVideo;
+  bool get hasVideo => visuals.any((v) => v.isVideo);
 }
 
 /// What was written: where, and with how much of the pictures ("full":
-/// both, "base": only one, "audio": no picture).
+/// the pictures, "audio": no picture).
 typedef FusionRenderResult = ({String path, String level});
 
-/// Writes the fusion file: AAC sound, and H.264 video when any of the two
-/// songs has one (the other one's cover stands in for its video).
-///  - PC: libmpv's encoder (the libmpv shipped with Sonda), with ffmpeg
-///    filters doing the picture mix.
+/// Writes the fusion file: AAC sound, and H.264 video when any of the
+/// songs has one, the picture following whose part is playing (a song
+/// without video shows its cover).
+///  - PC: libmpv's encoder (the libmpv shipped with Sonda): each piece of
+///    picture cut to the same size first, then all of them joined.
 ///  - Android: Media3 Transformer (hardware encoders), in Kotlin; a phone
-///    that cannot mix the pictures gets one picture, or only the sound.
+///    that cannot do the pictures gets only the sound.
 Future<FusionRenderResult> renderFusionFile(
   FusionRenderJob job, {
   void Function(double done)? onProgress,
@@ -105,6 +110,39 @@ Future<void> cancelFusionRender({String? outPath}) async {
 
 String _cancelMark(String outPath) => '$outPath.cancelar';
 
+/// The pieces of picture, in order: whose file, from where, how long.
+List<({String? path, bool video, double from, double length})> _pieces(
+  FusionRenderJob job,
+) {
+  final out = <({String? path, bool video, double from, double length})>[];
+  var t = 0.0;
+  for (final c in job.cuts) {
+    final v = c.song >= 0 && c.song < job.visuals.length
+        ? job.visuals[c.song]
+        : const FusionVisual();
+    // Pieces meet exactly, whatever rounding the plan had.
+    final length = c.outEnd - t;
+    if (length < 0.02) continue;
+    out.add((
+      path: v.video ?? v.image,
+      video: v.isVideo,
+      from: v.isVideo ? max(0.0, c.srcStart + (t - c.outStart)) : 0.0,
+      length: length,
+    ));
+    t = c.outEnd;
+  }
+  if (job.durationSec - t > 0.02) {
+    final last = out.isEmpty ? null : out.removeLast();
+    out.add((
+      path: last?.path,
+      video: last?.video ?? false,
+      from: last?.from ?? 0,
+      length: (last?.length ?? 0) + job.durationSec - t,
+    ));
+  }
+  return out;
+}
+
 // ------------------------------------------------------------- Android
 
 const _channel = MethodChannel('sonda/fusion');
@@ -113,7 +151,6 @@ Future<String> _renderAndroid(
   FusionRenderJob job,
   void Function(double)? onProgress,
 ) async {
-  final plan = job.plan;
   Timer? poll;
   if (onProgress != null) {
     poll = Timer.periodic(const Duration(milliseconds: 400), (_) async {
@@ -127,22 +164,19 @@ Future<String> _renderAndroid(
     final level = await _channel.invokeMethod<String>('render', {
       'wav': job.wavPath,
       'output': job.outPath,
-      // Two covers and no video: only the sound (like on PC).
-      if (job.hasVideo) ...{
-        'videoA': job.a.video,
-        'imageA': job.a.image,
-        'videoB': job.b.video,
-        'imageB': job.b.image,
-      },
-      'durationUs': (plan.durationSec * 1e6).round(),
-      'offsetUs': (plan.offsetSec * 1e6).round(),
-      'bStartUs': (plan.bStart * 1e6).round(),
-      'bEndUs': (plan.bEnd * 1e6).round(),
-      'speedB': plan.speedB,
-      'weights': job.weights,
-      'stepUs': (job.stepSec * 1e6).round(),
+      'durationUs': (job.durationSec * 1e6).round(),
       'width': job.width,
       'height': job.height,
+      if (job.hasVideo)
+        'pieces': [
+          for (final piece in _pieces(job))
+            {
+              'path': piece.path,
+              'video': piece.video,
+              'fromUs': (piece.from * 1e6).round(),
+              'lengthUs': (piece.length * 1e6).round(),
+            },
+        ],
     });
     return level ?? 'full';
   } finally {
@@ -152,123 +186,164 @@ Future<String> _renderAndroid(
 
 // ----------------------------------------------------------------- PC
 
-/// The libmpv filter graph for the picture. Inputs: [vid1] is the base
-/// song's video or cover, [vid2] the second's; [aid1] the mixed sound.
-String fusionFilterGraph(FusionRenderJob job) {
-  final w = job.width, h = job.height;
-  final d = job.plan.durationSec.toStringAsFixed(3);
-  String n(double v) => v.toStringAsFixed(4);
-  // Fill the frame (cropping what sticks out), square pixels, 30 fps.
-  final fill =
-      'scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h,'
-      'setsar=1,fps=30,format=yuv420p';
-  // A still: the cover over a blurred, enlarged copy of itself, repeated.
-  final still =
-      'split[s1][s2];'
-      '[s1]scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h,'
-      'boxblur=24:2,eq=brightness=-0.08[bg];'
-      '[s2]scale=$w:$h:force_original_aspect_ratio=decrease[fg];'
-      '[bg][fg]overlay=(W-w)/2:(H-h)/2,loop=loop=-1:size=1,'
-      'setpts=N/30/TB,setsar=1,fps=30,format=yuv420p';
-  final tail = 'tpad=stop_mode=clone:stop_duration=$d,trim=duration=$d';
+/// Filters that bring any picture to the frame: filling it (cropping what
+/// sticks out), square pixels, 30 fps.
+String _fill(int w, int h) =>
+    'scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h,'
+    'setsar=1,fps=30,format=yuv420p';
 
-  String chain(
-    String input,
-    FusionVisual v,
-    String out, {
-    bool second = false,
-  }) {
-    if (v.isEmpty) {
-      return 'color=c=0x140c22:s=${w}x$h:r=30,format=yuv420p,'
-          'trim=duration=$d[$out]';
-    }
-    if (!v.isVideo) return '[$input]$still[${out}s];[${out}s]$tail[$out]';
-    if (!second) return '[$input]$fill,$tail[$out]';
-    // The second song's video at its speed and place in the result.
-    final p = job.plan;
-    final parts = <String>[];
-    if (p.offsetSec < 0) parts.add('trim=start=${n(-p.offsetSec * p.speedB)}');
-    parts.add('setpts=(PTS-STARTPTS)/${n(p.speedB)}');
-    if (p.offsetSec > 0) {
-      parts.add('tpad=start_duration=${n(p.offsetSec)}:color=black');
-    }
-    return '[$input]${parts.join(',')},$fill,$tail[$out]';
+/// A still: the cover whole over a blurred, enlarged copy of itself,
+/// repeated for [seconds].
+String stillGraph(int w, int h, double seconds) =>
+    '[vid1]split[s1][s2];'
+    '[s1]scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h,'
+    'boxblur=24:2,eq=brightness=-0.08[bg];'
+    '[s2]scale=$w:$h:force_original_aspect_ratio=decrease[fg];'
+    '[bg][fg]overlay=(W-w)/2:(H-h)/2,loop=loop=-1:size=1,'
+    'setpts=N/30/TB,setsar=1,fps=30,format=yuv420p,'
+    'trim=duration=${seconds.toStringAsFixed(3)}[vo]';
+
+/// Joins the pieces (already the frame's size, [lengths] long each) under
+/// the sound: each piece made exactly its length, then one after another.
+String joinGraph(List<double> lengths, double duration) {
+  String n(double v) => v.toStringAsFixed(3);
+  final parts = <String>[];
+  final names = StringBuffer();
+  for (var i = 0; i < lengths.length; i++) {
+    parts.add(
+      '[vid${i + 1}]setpts=PTS-STARTPTS,'
+      'tpad=stop_mode=clone:stop_duration=2,'
+      'trim=duration=${n(lengths[i])},setpts=PTS-STARTPTS[p$i]',
+    );
+    names.write('[p$i]');
   }
-
-  // Opacity of the base's picture over the second's, changed in time.
-  final cmds = StringBuffer();
-  var last = -1.0;
-  for (var i = 0; i < job.weights.length; i++) {
-    final op = 1 - job.weights[i];
-    if (last >= 0 && (op - last).abs() < 0.01) continue;
-    last = op;
-    if (cmds.isNotEmpty) cmds.write(';');
-    cmds.write('${n(i * job.stepSec)} blend all_opacity ${n(op)}');
-  }
-  if (cmds.isEmpty) cmds.write('0 blend all_opacity 1');
-
-  final inA = 'vid1', inB = job.a.isEmpty ? 'vid1' : 'vid2';
-  return [
-    chain(inA, job.a, 'va0'),
-    '[va0]sendcmd=c=\'$cmds\'[va]',
-    chain(inB, job.b, 'vb', second: true),
-    '[va][vb]blend=all_mode=normal:all_opacity=1,format=yuv420p[vo]',
-    '[aid1]anull[ao]',
-  ].join(';');
+  parts.add(
+    '${names}concat=n=${lengths.length}:v=1:a=0,fps=30,'
+    'tpad=stop_mode=clone:stop_duration=2,trim=duration=${n(duration)}[vo]',
+  );
+  parts.add('[aid1]anull[ao]');
+  return parts.join(';');
 }
 
 Future<void> _renderMpv(
   FusionRenderJob job,
   void Function(double)? onProgress,
 ) async {
-  final port = ReceivePort();
-  final sub = port.listen((m) {
-    if (m is double) onProgress?.call(m);
-  });
-  final options = <(String, String)>[
-    ...baseOptions,
-    ('ytdl', 'no'),
-    ('osc', 'no'),
-    ('input-default-bindings', 'no'),
-    ('o', job.outPath),
-    ('of', 'mp4'),
-    ('oac', 'aac'),
-    ('oacopts', 'b=256k'),
-  ];
-  if (job.hasVideo) {
-    options.addAll([
-      ('ovc', 'libx264'),
-      ('ovcopts', 'preset=veryfast,crf=21'),
-      // One by one: a list in a single option would break on paths with
-      // the separator (';' on Windows, ':' elsewhere) in them.
-      if (!job.a.isEmpty)
-        ('external-files-append', job.a.video ?? job.a.image!),
-      if (!job.b.isEmpty)
-        ('external-files-append', job.b.video ?? job.b.image!),
-      ('lavfi-complex', fusionFilterGraph(job)),
-    ]);
-  } else {
-    options.add(('vid', 'no'));
-  }
   final mark = File(_cancelMark(job.outPath));
   if (mark.existsSync()) mark.deleteSync();
+  final made = <String>[];
   try {
-    final error = await _encodeInIsolate(
-      job.wavPath,
-      options,
-      job.plan.durationSec,
-      port.sendPort,
-      libmpvPath,
-      cancelMark: mark.path,
-    );
-    if (error != null) throw Exception(error);
+    final pieces = job.hasVideo ? _pieces(job) : const [];
+    // 1. Each piece cut and brought to the frame on its own.
+    final files = <String>[];
+    final share = pieces.isEmpty ? 0.0 : 0.5;
+    var done = 0.0;
+    final total = pieces.fold<double>(0, (a, p) => a + p.length);
+    for (var i = 0; i < pieces.length; i++) {
+      final piece = pieces[i];
+      final out = p.join(job.workDir, 'trozo_$i.mp4');
+      made.add(out);
+      final common = <(String, String)>[
+        ('o', out),
+        ('of', 'mp4'),
+        ('ovc', 'libx264'),
+        ('ovcopts', 'preset=veryfast,crf=19'),
+        ('aid', 'no'),
+        ('audio', 'no'),
+      ];
+      String input;
+      List<(String, String)> options;
+      if (piece.path == null) {
+        // No picture at all: a dark frame.
+        input = 'av://lavfi:color=c=0x140c22:s=${job.width}x${job.height}:r=30';
+        options = [...common, ('length', piece.length.toStringAsFixed(3))];
+      } else if (piece.video) {
+        input = piece.path!;
+        options = [
+          ...common,
+          ('start', piece.from.toStringAsFixed(3)),
+          ('length', (piece.length + 0.1).toStringAsFixed(3)),
+          ('vf', 'lavfi=[${_fill(job.width, job.height)}]'),
+        ];
+      } else {
+        input = piece.path!;
+        options = [
+          ...common,
+          ('image-display-duration', 'inf'),
+          (
+            'lavfi-complex',
+            stillGraph(job.width, job.height, piece.length + 0.1),
+          ),
+        ];
+      }
+      final error = await _encodeInIsolate(
+        input,
+        [...baseOptions, ...options],
+        0,
+        null,
+        libmpvPath,
+        cancelMark: mark.path,
+      );
+      if (error != null) throw Exception(error);
+      files.add(out);
+      done += piece.length;
+      onProgress?.call(share * done / max(total, 1e-6));
+    }
+
+    // 2. The pieces joined under the sound.
+    final port = ReceivePort();
+    final sub = port.listen((m) {
+      if (m is double) onProgress?.call(share + (1 - share) * m);
+    });
+    final options = <(String, String)>[
+      ...baseOptions,
+      ('ytdl', 'no'),
+      ('osc', 'no'),
+      ('input-default-bindings', 'no'),
+      ('o', job.outPath),
+      ('of', 'mp4'),
+      ('oac', 'aac'),
+      ('oacopts', 'b=256k'),
+    ];
+    if (files.isNotEmpty) {
+      options.addAll([
+        ('ovc', 'libx264'),
+        ('ovcopts', 'preset=veryfast,crf=21'),
+        // One by one: a list in a single option would break on paths with
+        // the separator (';' on Windows, ':' elsewhere) in them.
+        for (final f in files) ('external-files-append', f),
+        (
+          'lavfi-complex',
+          joinGraph([for (final x in pieces) x.length], job.durationSec),
+        ),
+      ]);
+    } else {
+      options.add(('vid', 'no'));
+    }
+    try {
+      final error = await _encodeInIsolate(
+        job.wavPath,
+        options,
+        job.durationSec,
+        port.sendPort,
+        libmpvPath,
+        cancelMark: mark.path,
+      );
+      if (error != null) throw Exception(error);
+    } finally {
+      await sub.cancel();
+      port.close();
+    }
+    final out = File(job.outPath);
+    if (!await out.exists() || await out.length() < 1000) {
+      throw Exception('mpv no escribió el archivo');
+    }
   } finally {
-    await sub.cancel();
-    port.close();
-  }
-  final out = File(job.outPath);
-  if (!await out.exists() || await out.length() < 1000) {
-    throw Exception('mpv no escribió el archivo');
+    for (final f in made) {
+      try {
+        File(f).deleteSync();
+      } catch (_) {}
+    }
   }
 }
 
@@ -323,7 +398,7 @@ Future<String?> _encodeInIsolate(
   String input,
   List<(String, String)> options,
   double duration,
-  SendPort progress,
+  SendPort? progress,
   String? lib, {
   String? cancelMark,
 }) => Isolate.run(
@@ -350,7 +425,7 @@ String? _encode(
   String input,
   List<(String, String)> options,
   double duration,
-  SendPort progress,
+  SendPort? progress,
   String? libPath,
   String? cancelMark,
 ) {
@@ -461,7 +536,7 @@ String? _encode(
         final t = double.tryParse(s.toDartString());
         free(s.cast());
         if (t != null && duration > 0) {
-          progress.send((t / duration).clamp(0.0, 1.0));
+          progress?.send((t / duration).clamp(0.0, 1.0));
         }
       }
     }
