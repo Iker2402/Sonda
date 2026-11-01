@@ -2,13 +2,17 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/song.dart';
+import 'fusion/drums.dart';
+import 'fusion/rhythm.dart';
 import 'fusion/separation.dart';
+import 'fusion/structure.dart';
 import 'library_service.dart';
 import 'settings_service.dart';
 
@@ -35,15 +39,23 @@ class SeparationModel {
   final bool spleeter;
 }
 
-/// The two parts of a song, on disk (16-bit stereo raw at 44.1 kHz).
+/// The two parts of a song, on disk (16-bit stereo raw at 44.1 kHz), and
+/// once analysed for the fusion, the drums of its music and its map of
+/// parts (intro, verses, choruses…).
 class SongStems {
   SongStems({
     required this.voicePath,
     required this.musicPath,
     required this.stats,
+    this.drumsPath,
+    this.map,
   });
   final String voicePath, musicPath;
   final StemStats stats;
+  final String? drumsPath;
+  final SongMap? map;
+
+  bool get analysed => drumsPath != null && map != null;
 }
 
 /// The voice/music separation models (downloaded once), and the parts of
@@ -251,7 +263,19 @@ class SeparationService extends ChangeNotifier {
       if (File(voice).lengthSync() < stats.frames * 4) return null;
       // Used now: the last to be cleaned.
       meta.setLastModifiedSync(DateTime.now());
-      return SongStems(voicePath: voice, musicPath: music, stats: stats);
+      final drums = p.join(d.path, 'bateria.raw');
+      SongMap? map;
+      final m = j['map'];
+      if (m is Map && j['mapVersion'] == _mapVersion) {
+        map = SongMap.fromJson(m.cast<String, dynamic>());
+      }
+      return SongStems(
+        voicePath: voice,
+        musicPath: music,
+        stats: stats,
+        drumsPath: File(drums).existsSync() ? drums : null,
+        map: map,
+      );
     } catch (_) {
       return null;
     }
@@ -328,6 +352,57 @@ class SeparationService extends ChangeNotifier {
     return SongStems(voicePath: voice, musicPath: music, stats: stats);
   }
 
+  /// Bump when the analysis changes: old maps are made again.
+  static const _mapVersion = 1;
+
+  /// Takes the drums out of [st]'s music and finds its parts (with its beat
+  /// [rhythm]), and keeps both with the parts. Null if cancelled.
+  Future<SongStems?> analyse(
+    Song s,
+    SongStems st, {
+    required String mediaPath,
+    required RhythmInfo rhythm,
+    String? cancelMark,
+    void Function(double done)? onProgress,
+  }) async {
+    if (st.analysed) return st;
+    final dir = p.dirname(st.musicPath);
+    final drums = p.join(dir, 'bateria.raw');
+    if (st.drumsPath == null) {
+      final ok = await separateDrums(
+        musicPath: st.musicPath,
+        drumsPath: '$drums.part',
+        cancelMark: cancelMark,
+        onProgress: (d) => onProgress?.call(d * 0.8),
+      );
+      if (!ok) return null;
+      await File('$drums.part').rename(drums);
+    }
+    final mapJson = await _mapInIsolate(
+      st.musicPath,
+      st.voicePath,
+      rhythm.toJson(),
+      st.stats.toJson(),
+    );
+    onProgress?.call(1);
+    final map = SongMap.fromJson(mapJson);
+    final meta = File(p.join(dir, 'datos.json'));
+    try {
+      final j = jsonDecode(await meta.readAsString()) as Map<String, dynamic>;
+      j['map'] = mapJson;
+      j['mapVersion'] = _mapVersion;
+      await meta.writeAsString(jsonEncode(j));
+    } catch (_) {}
+    unawaited(trimCache(keep: {dir}));
+    return SongStems(
+      voicePath: st.voicePath,
+      musicPath: st.musicPath,
+      stats: st.stats,
+      drumsPath: drums,
+      map: map,
+    );
+  }
+
   String _signature(String path) {
     final st = File(path).statSync();
     return '${st.size}:${st.modified.millisecondsSinceEpoch}';
@@ -402,4 +477,57 @@ void _unpack(String archivePath, String dir) {
     out.writeAsBytesSync(f.content);
     out.renameSync(p.join(dir, target));
   }
+}
+
+/// Its own function so the isolate's closure holds only these values (a
+/// closure takes the variables of the whole function it is written in).
+Future<Map<String, dynamic>> _mapInIsolate(
+  String music,
+  String voice,
+  Map<String, dynamic> rhythm,
+  Map<String, dynamic> stats,
+) => Isolate.run(() => _mapSong(music, voice, rhythm, stats));
+
+/// In the analysis isolate: the music and the voice at about 11 kHz (four
+/// frames averaged), and the map of the song's parts.
+Map<String, dynamic> _mapSong(
+  String musicPath,
+  String voicePath,
+  Map<String, dynamic> rhythm,
+  Map<String, dynamic> stats,
+) {
+  Float32List mono(String path) {
+    final f = File(path).openSync();
+    try {
+      final frames = f.lengthSync() ~/ 4;
+      final out = Float32List(frames ~/ 4);
+      const chunk = 1 << 16;
+      final bytes = Uint8List(chunk * 4);
+      var o = 0;
+      while (o < out.length) {
+        final got = f.readIntoSync(bytes) ~/ 16;
+        if (got <= 0) break;
+        final d = Int16List.view(bytes.buffer, 0, got * 8);
+        for (var i = 0; i < got && o < out.length; i++) {
+          var acc = 0;
+          for (var k = 0; k < 8; k++) {
+            acc += d[i * 8 + k];
+          }
+          out[o++] = acc / (8 * 32768);
+        }
+      }
+      return out;
+    } finally {
+      f.closeSync();
+    }
+  }
+
+  final map = analyzeStructure(
+    mono: mono(musicPath),
+    rate: separationRate ~/ 4,
+    rhythm: RhythmInfo.fromJson(rhythm)!,
+    voice: StemStats.fromJson(stats),
+    voiceMono: mono(voicePath),
+  );
+  return map.toJson();
 }

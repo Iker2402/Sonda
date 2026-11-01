@@ -10,8 +10,8 @@ on:
       plataformas:
         description: 'Qué compilar. Mac e iPhone gastan minutos de macOS, que en un repositorio privado cuentan x10.'
         type: choice
-        options: ['Android y Windows', 'Mac e iPhone', 'Todo']
-        default: 'Android y Windows'
+        options: ['Android, Windows y Linux', 'Mac e iPhone', 'Todo']
+        default: 'Android, Windows y Linux'
 
 permissions:
   contents: write
@@ -211,6 +211,53 @@ jobs:
             Sonda-Setup.exe
             Sonda-portable.zip
 
+  # Linux: un AppImage (un solo archivo, se abre sin instalar nada) hecho en
+  # Ubuntu 22.04 para que funcione en distribuciones de 2022 en adelante.
+  # Lleva libmpv y lo que necesita; ver installer/linux/appimage.sh.
+  linux:
+    name: AppImage Linux
+    needs: test
+    if: github.event_name != 'workflow_dispatch' || inputs.plataformas != 'Mac e iPhone'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencias
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev \
+            liblzma-dev libmpv-dev libayatana-appindicator3-dev libkeybinder-3.0-dev
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build linux --release
+      - name: Caché de whisper-cli (Linux)
+        id: whisper-linux-cache
+        uses: actions/cache@v4
+        with:
+          path: whisper-cli
+          key: whisper-cli-${{ env.WHISPER_VERSION }}-linux-static
+      - name: Compilar whisper.cpp
+        if: steps.whisper-linux-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch $WHISPER_VERSION https://github.com/ggml-org/whisper.cpp.git whisper-src
+          cmake -S whisper-src -B whisper-build -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF
+          cmake --build whisper-build --config Release --target whisper-cli -j 4
+          cp "$(find whisper-build -name whisper-cli -type f | head -1)" whisper-cli
+      - name: AppImage
+        run: bash installer/linux/appimage.sh Sonda-Linux.AppImage
+      - name: Comprobar que el AppImage arranca y lleva libmpv
+        run: |
+          ./Sonda-Linux.AppImage --appimage-extract > /dev/null
+          test -f squashfs-root/usr/lib/libmpv.so
+          LD_LIBRARY_PATH=squashfs-root/usr/lib ldd squashfs-root/usr/lib/libmpv.so | (! grep "not found")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sonda-linux
+          path: Sonda-Linux.AppImage
+
   # Mac e iPhone, solo a mano (Actions › Compilar app › Run workflow): los
   # minutos de macOS cuentan x10 en un repositorio privado. Sin cuenta de
   # desarrollador de Apple: el .app va con firma ad hoc dentro de un .dmg y el
@@ -222,7 +269,7 @@ jobs:
   apple:
     name: Mac e iPhone
     needs: test
-    if: github.event_name == 'workflow_dispatch' && inputs.plataformas != 'Android y Windows'
+    if: github.event_name == 'workflow_dispatch' && inputs.plataformas != 'Android, Windows y Linux'
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -298,10 +345,11 @@ jobs:
   # (otras ramas solo compilan, para probar):
   #   https://github.com/Iker2402/Sonda/releases/latest/download/Sonda.apk
   #   https://github.com/Iker2402/Sonda/releases/latest/download/Sonda-Setup.exe
+  #   https://github.com/Iker2402/Sonda/releases/latest/download/Sonda-Linux.AppImage
   release:
     name: Publicar versión
     if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && needs.android.outputs.signed == 'true'))
-    needs: [android, windows]
+    needs: [android, windows, linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -323,7 +371,9 @@ jobs:
             Descargas directas:
             - Android: Sonda.apk
             - Windows: Sonda-Setup.exe (instalador) o Sonda-portable.zip
+            - Linux: Sonda-Linux.AppImage (darle permiso de ejecución y abrirlo)
           files: |
             Sonda.apk
             Sonda-Setup.exe
             Sonda-portable.zip
+            Sonda-Linux.AppImage

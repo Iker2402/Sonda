@@ -9,7 +9,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-import 'package:sonda/services/fusion/fusion_mixer.dart';
+import 'package:sonda/services/fusion/fusion_engine.dart';
 import 'package:sonda/services/fusion/separation.dart';
 
 SeparatorFiles? modelFrom(String? path) {

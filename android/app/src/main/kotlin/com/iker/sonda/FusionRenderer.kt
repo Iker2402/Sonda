@@ -10,13 +10,10 @@ import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.AudioProcessor
-import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.GaussianBlurWithFrameOverlaid
-import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.SpeedChangeEffect
-import androidx.media3.effect.VideoCompositorSettings
 import androidx.media3.transformer.Codec
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
@@ -29,54 +26,38 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import java.io.File
 import java.io.FileOutputStream
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
  * Writes a fusion file with Media3 Transformer (the phone's hardware
- * encoders): the mixed sound (a WAV made in Dart) as AAC, and the two songs'
- * pictures mixed in H.264, the base's picture over the second's with an
- * opacity that follows [Job.weights].
+ * encoders): the mixed sound (a WAV made in Dart) as AAC, and the picture in
+ * H.264: one piece after another ([Job.pieces]), each a stretch of one
+ * song's video, its cover as a still, or black, following whose part of the
+ * fusion is playing.
  *
- * Layout of the composition:
- *  - sequence 0: the base song's video (or cover) for the whole length;
- *  - sequence 1: black until the second song comes in, its video (at its
- *    speed, from the right point) or cover, black after it;
- *  - sequence 2: the sound.
- *
- * Which picture the compositor draws on top is decided by whichever input
- * gets going first, so the second song's frames are made two pixels taller:
- * the first size the compositor reports tells which one is on top, and the
- * opacities are set to match.
- *
- * If the phone cannot do the mix, it tries again with only the base's
- * picture, and then with only the sound. Must be used on the main thread.
+ * Layout of the composition: sequence 0 the pieces of picture, sequence 1
+ * the sound. If the phone cannot do the pictures, it tries again with only
+ * the sound. Must be used on the main thread.
  */
 @OptIn(UnstableApi::class)
 class FusionRenderer(private val context: Context) {
+    class Piece(
+        val path: String?,
+        val video: Boolean,
+        val fromUs: Long,
+        val lengthUs: Long,
+    )
+
     class Job(
         val wav: String,
         val output: String,
-        val videoA: String?,
-        val imageA: String?,
-        val videoB: String?,
-        val imageB: String?,
+        val pieces: List<Piece>,
         val durationUs: Long,
-        val offsetUs: Long,
-        val bStartUs: Long,
-        val bEndUs: Long,
-        val speedB: Float,
-        val weights: FloatArray,
-        val stepUs: Long,
         val width: Int,
         val height: Int,
-    ) {
-        val hasA get() = videoA != null || imageA != null
-        val hasB get() = videoB != null || imageB != null
-    }
+    )
 
     private var transformer: Transformer? = null
     private val holder = ProgressHolder()
@@ -106,14 +87,13 @@ class FusionRenderer(private val context: Context) {
     }
 
     /**
-     * Starts writing; [done] gets "full" (both pictures), "base" (only the
-     * base's picture), "audio" (no picture) or an error message.
+     * Starts writing; [done] gets "full" (with the pictures), "audio" (no
+     * picture) or an error message.
      */
     fun render(job: Job, done: (ok: String?, error: String?) -> Unit) {
         cancel()
         val levels = mutableListOf<String>()
-        if (job.hasA && job.hasB) levels.add("full")
-        if (job.hasA || job.hasB) levels.add("base")
+        if (job.pieces.isNotEmpty()) levels.add("full")
         levels.add("audio")
         val gen = ++generation
         pending = done
@@ -140,8 +120,7 @@ class FusionRenderer(private val context: Context) {
         File(job.output).delete()
         val composition = try {
             when (level) {
-                "full" -> fullComposition(job)
-                "base" -> singlePictureComposition(job)
+                "full" -> picturesComposition(job)
                 else -> audioComposition(job)
             }
         } catch (e: Exception) {
@@ -193,88 +172,30 @@ class FusionRenderer(private val context: Context) {
     private fun audioComposition(job: Job): Composition =
         Composition.Builder(listOf(sound(job))).build()
 
-    /** One picture: the base's, or the second's when the base has none. */
-    private fun singlePictureComposition(job: Job): Composition {
-        val pictures = if (job.hasA) {
-            EditedMediaItemSequence(listOf(base(job, job.height)))
-        } else {
-            second(job, job.height)
-        }
-        return Composition.Builder(listOf(pictures, sound(job))).build()
-    }
-
-    private fun fullComposition(job: Job): Composition {
-        val h = job.height
-        val tallB = h + 2
-        // 0: not known yet, 1: base on top, 2: second on top.
-        val onTop = AtomicInteger(0)
-        val settings = object : VideoCompositorSettings {
-            override fun getOutputSize(inputSizes: List<Size>): Size {
-                if (inputSizes.isNotEmpty()) {
-                    onTop.compareAndSet(0, if (inputSizes[0].height == tallB) 2 else 1)
-                }
-                return Size(job.width, h)
-            }
-
-            override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
-                val w = weightAt(job, presentationTimeUs)
-                val state = onTop.get()
-                val alpha = if (inputId == 0) {
-                    if (state == 1) 1f - w else 1f
-                } else {
-                    when (state) {
-                        1 -> 1f
-                        2 -> w
-                        else -> 0f
-                    }
-                }
-                return OverlaySettings.Builder().setAlphaScale(alpha.coerceIn(0f, 1f)).build()
-            }
-        }
-        return Composition.Builder(
-            listOf(
-                EditedMediaItemSequence(listOf(base(job, h))),
-                second(job, tallB),
-                sound(job),
-            ),
-        )
-            .setVideoCompositorSettings(settings)
-            .build()
-    }
-
-    /** The base song's picture for the whole length. */
-    private fun base(job: Job, height: Int): EditedMediaItem {
-        val video = job.videoA
-        return if (video != null) {
-            videoItem(video, 0, job.durationUs, 1f, job.width, height)
-        } else {
-            imageItem(job.imageA!!, job.durationUs, job.width, height)
-        }
-    }
-
-    /** Black, the second song's picture where it sounds, black. */
-    private fun second(job: Job, height: Int): EditedMediaItemSequence {
+    /** The pieces of picture one after another, and the sound. */
+    private fun picturesComposition(job: Job): Composition {
         val frame = 1_000_000L / 30
-        val start = job.bStartUs.coerceIn(0, job.durationUs)
-        val end = job.bEndUs.coerceIn(start, job.durationUs)
         val items = mutableListOf<EditedMediaItem>()
-        if (start >= frame) items.add(black(start, job.width, height))
-        val video = job.videoB
-        if (end - start >= frame) {
-            if (video != null) {
-                // The part of its own video that plays in [start, end).
-                val from = ((start - job.offsetUs) * job.speedB).toLong().coerceAtLeast(0)
-                val to = ((end - job.offsetUs) * job.speedB).toLong()
-                items.add(videoItem(video, from, to, job.speedB, job.width, height))
-            } else {
-                items.add(imageItem(job.imageB!!, end - start, job.width, height))
-            }
+        for (piece in job.pieces) {
+            if (piece.lengthUs < frame) continue
+            val path = piece.path
+            items.add(
+                when {
+                    path == null -> black(piece.lengthUs, job.width, job.height)
+                    piece.video -> videoItem(
+                        path,
+                        piece.fromUs,
+                        piece.fromUs + piece.lengthUs,
+                        1f,
+                        job.width,
+                        job.height,
+                    )
+                    else -> imageItem(path, piece.lengthUs, job.width, job.height)
+                },
+            )
         }
-        if (job.durationUs - end >= frame) {
-            items.add(black(job.durationUs - end, job.width, height))
-        }
-        if (items.isEmpty()) items.add(black(job.durationUs, job.width, height))
-        return EditedMediaItemSequence(items)
+        if (items.isEmpty()) items.add(black(job.durationUs, job.width, job.height))
+        return Composition.Builder(listOf(EditedMediaItemSequence(items), sound(job))).build()
     }
 
     private fun videoItem(
@@ -376,16 +297,6 @@ class FusionRenderer(private val context: Context) {
                 ),
             )
             .build()
-    }
-
-    private fun weightAt(job: Job, timeUs: Long): Float {
-        val wts = job.weights
-        if (wts.isEmpty() || job.stepUs <= 0) return 0f
-        val x = timeUs.toDouble() / job.stepUs
-        val i = x.toInt().coerceIn(0, wts.size - 1)
-        val j = min(i + 1, wts.size - 1)
-        val f = (x - i).toFloat().coerceIn(0f, 1f)
-        return wts[i] + (wts[j] - wts[i]) * f
     }
 
     private fun even(v: Float): Int = max(2, (v / 2).roundToInt() * 2)

@@ -226,20 +226,20 @@ class MainActivity : AudioServiceActivity() {
                             result.error("args", "wav/output required", null)
                             return@setMethodCallHandler
                         }
+                        val pieces = (call.argument<List<Map<String, Any?>>>("pieces") ?: emptyList())
+                            .map {
+                                FusionRenderer.Piece(
+                                    path = it["path"] as String?,
+                                    video = it["video"] as Boolean? ?: false,
+                                    fromUs = (it["fromUs"] as Number?)?.toLong() ?: 0L,
+                                    lengthUs = (it["lengthUs"] as Number?)?.toLong() ?: 0L,
+                                )
+                            }
                         val job = FusionRenderer.Job(
                             wav = wav,
                             output = output,
-                            videoA = call.argument<String>("videoA"),
-                            imageA = call.argument<String>("imageA"),
-                            videoB = call.argument<String>("videoB"),
-                            imageB = call.argument<String>("imageB"),
+                            pieces = pieces,
                             durationUs = num("durationUs"),
-                            offsetUs = num("offsetUs"),
-                            bStartUs = num("bStartUs"),
-                            bEndUs = num("bEndUs"),
-                            speedB = (call.argument<Number>("speedB")?.toFloat() ?: 1f),
-                            weights = call.argument<FloatArray>("weights") ?: FloatArray(0),
-                            stepUs = num("stepUs"),
                             width = num("width").toInt(),
                             height = num("height").toInt(),
                         )

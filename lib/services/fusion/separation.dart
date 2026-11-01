@@ -6,7 +6,7 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
-import 'fusion_mixer.dart';
+import 'fusion_engine.dart';
 import 'stem_stats.dart';
 
 export 'stem_stats.dart';

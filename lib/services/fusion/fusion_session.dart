@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
@@ -11,26 +10,24 @@ import '../../models/song.dart';
 import '../library_service.dart';
 import '../pcm_decoder.dart';
 import '../separation_service.dart';
-import '../spectrum.dart';
+import 'fusion_arrange.dart';
 import 'fusion_cover.dart';
-import 'fusion_mixer.dart';
-import 'fusion_plan.dart';
+import 'fusion_engine.dart';
 import 'fusion_render.dart';
 import 'rhythm.dart';
-import 'separation.dart';
+import 'structure.dart';
 
-/// One song ready to be fused: its sound decoded, its beat and key, its
-/// spectrum (for the big moment), and, once split, its voice and its
-/// music apart.
+/// One song ready to be fused: its sound decoded, its beat and key, how
+/// loud it is, and, once split and analysed, its voice, music and drums
+/// apart and the map of its parts.
 class FusionTrack {
   FusionTrack({
     required this.song,
     required this.pcmPath,
     required this.rate,
     required this.rhythm,
-    required this.spectrum,
     required this.durationSec,
-    required this.dropSec,
+    required this.loudDb,
     this.stems,
   });
 
@@ -38,27 +35,30 @@ class FusionTrack {
   final String pcmPath;
   final int rate;
   final RhythmInfo rhythm;
-  final SpectrumData? spectrum;
   final double durationSec;
-  final double? dropSec;
 
-  /// Its voice and its music, once split.
+  /// dBFS RMS of its loud parts.
+  final double loudDb;
+
+  /// Its parts, once split (and analysed: see [ready]).
   SongStems? stems;
+
+  bool get ready => stems?.analysed ?? false;
+  SongMap? get map => stems?.map;
 }
 
 /// What the analysis isolate sends back.
 class _Analysis {
-  _Analysis(this.rhythm, this.spectrum, this.seconds, this.drop);
+  _Analysis(this.rhythm, this.seconds, this.loud);
   final Map<String, dynamic> rhythm;
-  final SpectrumData? spectrum;
   final double seconds;
-  final double? drop;
+  final double loud;
 }
 
 /// Everything about making fusions while the fusion screen is open: the
 /// decoded songs (kept in a folder of its own, deleted at the end), their
-/// voice and music apart (kept a while by [SeparationService]), the
-/// preview and the final file.
+/// parts and maps (kept a while by [SeparationService]), the result heard
+/// first and the final file.
 class FusionSession extends ChangeNotifier {
   FusionSession(LibraryService library, SeparationService separation)
     : this._(library, separation, DateTime.now().millisecondsSinceEpoch);
@@ -75,8 +75,10 @@ class FusionSession extends ChangeNotifier {
   final Map<String, Future<SongStems?>> _splits = {};
   Future<void> _splitQueue = Future.value();
 
-  /// Songs being split (id → 0..1), and those waiting their turn.
+  /// Songs being split or analysed (id → 0..1), what is being done to
+  /// each, and those waiting their turn.
   final Map<String, double> splitting = {};
+  final Map<String, String> splitStage = {};
   final Set<String> splitWaiting = {};
 
   /// Songs whose split failed (id → message).
@@ -127,8 +129,7 @@ class FusionSession extends ChangeNotifier {
       p.join(dir.path, '${s.id}.pcm'),
     );
     final path = pcm.path, rate = pcm.sampleRate;
-    final specPath = library.spectrumPath(s);
-    final r = await _analyzeInIsolate(path, rate, specPath);
+    final r = await _analyzeInIsolate(path, rate);
     final rhythm = RhythmInfo.fromJson(r.rhythm);
     if (rhythm == null) throw Exception('no se encontró el ritmo');
     return FusionTrack(
@@ -136,17 +137,17 @@ class FusionSession extends ChangeNotifier {
       pcmPath: path,
       rate: rate,
       rhythm: rhythm,
-      spectrum: r.spectrum,
       durationSec: r.seconds,
-      dropSec: r.drop,
+      loudDb: r.loud,
       stems: separation.cachedStems(s, library.musicPath(s)),
     );
   }
 
-  /// Splits [t] into voice and music (one song at a time; at once if kept
-  /// from before). Null if the screen closed meanwhile.
+  /// Splits [t] into voice and music and finds its drums and parts (one
+  /// song at a time; at once if kept from before). Null if the screen
+  /// closed meanwhile.
   Future<SongStems?> split(FusionTrack t) {
-    if (t.stems != null) return Future.value(t.stems);
+    if (t.ready) return Future.value(t.stems);
     final id = t.song.id;
     final known = _splits[id];
     if (known != null) return known;
@@ -172,13 +173,18 @@ class FusionSession extends ChangeNotifier {
     splitWaiting.remove(id);
     if (_disposed) return null;
     // Kept from before, or split meanwhile by another screen.
-    final kept = separation.cachedStems(t.song, library.musicPath(t.song));
+    final kept =
+        t.stems ?? separation.cachedStems(t.song, library.musicPath(t.song));
     if (kept != null) {
       t.stems = kept;
-      _notify();
-      return kept;
+      if (kept.analysed) {
+        _notify();
+        return kept;
+      }
+      return _analyse(t, kept);
     }
     splitting[id] = 0;
+    splitStage[id] = 'Separando la voz y la música';
     _notify();
     // The split reports once per half minute of song, which on a phone
     // with the good model can be minutes apart: between reports the
@@ -213,11 +219,41 @@ class FusionSession extends ChangeNotifier {
           _notify();
         },
       );
-      if (stems != null) t.stems = stems;
-      return stems;
+      if (stems == null) return null;
+      t.stems = stems;
+      ticker.cancel();
+      return await _analyse(t, stems);
     } finally {
       ticker.cancel();
       splitting.remove(id);
+      splitStage.remove(id);
+      _notify();
+    }
+  }
+
+  /// The drums and the map of parts of [t], once split.
+  Future<SongStems?> _analyse(FusionTrack t, SongStems stems) async {
+    final id = t.song.id;
+    splitting[id] = 0;
+    splitStage[id] = 'Buscando estrofas y estribillos';
+    _notify();
+    try {
+      final done = await separation.analyse(
+        t.song,
+        stems,
+        mediaPath: library.musicPath(t.song),
+        rhythm: t.rhythm,
+        cancelMark: _cancelSplit,
+        onProgress: (d) {
+          splitting[id] = d;
+          _notify();
+        },
+      );
+      if (done != null) t.stems = done;
+      return done;
+    } finally {
+      splitting.remove(id);
+      splitStage.remove(id);
       _notify();
     }
   }
@@ -226,41 +262,68 @@ class FusionSession extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  /// The plan for the music of [a] and the voice of [b] (both split).
-  FusionPlan plan(
+  /// The plan: whole parts of [a] and [b] taking turns (both analysed).
+  Arrangement arrange(
     FusionTrack a,
     FusionTrack b, {
-    int shiftBars = 0,
+    FusionLength length = FusionLength.normal,
     double balance = 0.5,
-  }) => planFusion(
-    a: a.rhythm,
-    b: b.rhythm,
-    durA: a.stems?.stats.seconds ?? a.durationSec,
-    durB: b.stems?.stats.seconds ?? b.durationSec,
-    dropA: a.dropSec,
-    dropB: b.dropSec,
-    musicDb: a.stems?.stats.musicDb,
-    voice: b.stems?.stats,
-    shiftBars: shiftBars,
+    int seed = 0,
+  }) => arrangeFusion(
+    [_song(a), _song(b)],
+    length: length,
     balance: balance,
+    seed: seed,
   );
 
-  /// About half a minute around the moment both songs meet, as a WAV.
-  Future<String> preview(FusionTrack a, FusionTrack b, FusionPlan plan) async {
+  FusionSong _song(FusionTrack t) => FusionSong(
+    map: t.map!,
+    rhythm: t.rhythm,
+    duration: t.stems!.stats.seconds,
+    loudDb: t.loudDb,
+    stats: t.stems!.stats,
+    hasDrums: t.stems!.drumsPath != null,
+  );
+
+  List<SongSources> _sources(FusionTrack a, FusionTrack b) => [
+    for (final t in [a, b])
+      SongSources(
+        full: t.pcmPath,
+        fullRate: t.rate,
+        voice: t.stems!.voicePath,
+        music: t.stems!.musicPath,
+        drums: t.stems!.drumsPath,
+      ),
+  ];
+
+  /// The last result heard, kept for saving.
+  Arrangement? _heard;
+  String? _heardPath;
+
+  /// The whole result as a WAV, to hear before saving. [onProgress] gets
+  /// 0..1.
+  Future<String> preview(
+    FusionTrack a,
+    FusionTrack b,
+    Arrangement arr, {
+    void Function(double done)? onProgress,
+  }) async {
+    if (identical(arr, _heard) && _heardPath != null) {
+      if (File(_heardPath!).existsSync()) return _heardPath!;
+    }
     await dir.create(recursive: true);
-    final from = max(0.0, plan.focusSec - 10);
-    final length = min(30.0, plan.durationSec - from);
     final out = p.join(dir.path, 'escucha_${_previews++}.wav');
-    await mixFusionToWav(
-      pcmA: a.stems!.musicPath,
-      rateA: separationRate,
-      pcmB: b.stems!.voicePath,
-      rateB: separationRate,
-      plan: plan,
+    await renderArrangementToWav(
+      arr: arr,
+      sources: _sources(a, b),
       outPath: out,
-      from: from,
-      length: length,
+      onProgress: onProgress,
     );
+    // Only the last one is kept.
+    final old = _heardPath;
+    if (old != null) _deleteQuietly(old);
+    _heard = arr;
+    _heardPath = out;
     return out;
   }
 
@@ -269,42 +332,38 @@ class FusionSession extends ChangeNotifier {
   Future<({Song song, String level})> save(
     FusionTrack a,
     FusionTrack b,
-    FusionPlan plan, {
+    Arrangement arr, {
     void Function(double done, String what)? onProgress,
   }) async {
     await dir.create(recursive: true);
     _cancelled = false;
-    final visualA = _visual(a.song);
-    final visualB = _visual(b.song);
+    final visuals = [_visual(a.song), _visual(b.song)];
     // Mac and iPhone: only the sound (their libmpv cannot encode video).
     final hasVideo =
-        !Platform.isMacOS &&
-        !Platform.isIOS &&
-        (visualA.isVideo || visualB.isVideo);
+        !Platform.isMacOS && !Platform.isIOS && visuals.any((v) => v.isVideo);
     final mixShare = hasVideo ? 0.3 : 0.6;
 
     onProgress?.call(0, 'Mezclando el sonido');
-    final wav = p.join(dir.path, 'fusion.wav');
-    await mixFusionToWav(
-      pcmA: a.stems!.musicPath,
-      rateA: separationRate,
-      pcmB: b.stems!.voicePath,
-      rateB: separationRate,
-      plan: plan,
-      outPath: wav,
-      onProgress: (d) => onProgress?.call(d * mixShare, 'Mezclando el sonido'),
-    );
+    final String wav;
+    if (identical(arr, _heard) &&
+        _heardPath != null &&
+        File(_heardPath!).existsSync()) {
+      // Already made to be heard: the same file.
+      wav = p.join(dir.path, 'fusion.wav');
+      await File(_heardPath!).copy(wav);
+    } else {
+      wav = p.join(dir.path, 'fusion.wav');
+      await renderArrangementToWav(
+        arr: arr,
+        sources: _sources(a, b),
+        outPath: wav,
+        onProgress: (d) =>
+            onProgress?.call(d * mixShare, 'Mezclando el sonido'),
+      );
+    }
     if (_disposed || _cancelled) throw const FusionCancelled();
 
-    const step = 0.2;
-    final weights = videoMix(
-      plan,
-      a: a.spectrum,
-      b: b.spectrum,
-      voice: b.stems?.stats,
-      stepSec: step,
-    );
-    final what = hasVideo ? 'Mezclando los vídeos' : 'Guardando';
+    final what = hasVideo ? 'Montando el vídeo' : 'Guardando';
     onProgress?.call(mixShare, what);
     final out = p.join(dir.path, hasVideo ? 'fusion.mp4' : 'fusion.m4a');
     _rendering = out;
@@ -314,11 +373,10 @@ class FusionSession extends ChangeNotifier {
         FusionRenderJob(
           wavPath: wav,
           outPath: out,
-          a: visualA,
-          b: visualB,
-          plan: plan,
-          weights: weights,
-          stepSec: step,
+          visuals: visuals,
+          cuts: arr.visuals,
+          durationSec: arr.duration,
+          workDir: dir.path,
         ),
         onProgress: (d) =>
             onProgress?.call(mixShare + d * (0.97 - mixShare), what),
@@ -355,8 +413,8 @@ class FusionSession extends ChangeNotifier {
       file: result.path,
       title: fusionTitle(a.song, b.song),
       artist: fusionArtist(a.song, b.song),
-      durationMs: (plan.durationSec * 1000).round(),
-      description: fusionDescription(a, b, plan),
+      durationMs: (arr.duration * 1000).round(),
+      description: fusionDescription(a.song, b.song, arr),
       cover: cover,
       genre: a.song.genre ?? b.song.genre,
     );
@@ -415,45 +473,44 @@ class FusionCancelled implements Exception {
   const FusionCancelled();
 }
 
-/// "Voice song × music song": the voice is what people recognise first.
-String fusionTitle(Song music, Song voice) => '${voice.title} × ${music.title}';
+/// "Song 1 × Song 2".
+String fusionTitle(Song a, Song b) => '${a.title} × ${b.title}';
 
-String fusionArtist(Song music, Song voice) {
-  if (music.artist == voice.artist) return voice.artist;
-  if (voice.artist == LibraryService.unknownArtist) return music.artist;
-  if (music.artist == LibraryService.unknownArtist) return voice.artist;
-  return '${voice.artist} × ${music.artist}';
+String fusionArtist(Song a, Song b) {
+  if (a.artist == b.artist) return a.artist;
+  if (b.artist == LibraryService.unknownArtist) return a.artist;
+  if (a.artist == LibraryService.unknownArtist) return b.artist;
+  return '${a.artist} × ${b.artist}';
 }
 
-/// What was done, in words, for the song's description.
-String fusionDescription(FusionTrack a, FusionTrack b, FusionPlan plan) {
+/// What was done, in words, for the song's description: its parts in
+/// order and how each came in.
+String fusionDescription(Song a, Song b, Arrangement arr) {
   String who(Song s) => s.artist == LibraryService.unknownArtist
       ? '«${s.title}»'
       : '«${s.title}» (${s.artist})';
-  final lines = <String>[
-    'Fusión hecha con Sonda: la voz de ${who(b.song)} sobre la música de '
-        '${who(a.song)}.',
-    '${plan.bpm.round()} BPM, ${a.rhythm.keyName}.',
-  ];
-  final pct = ((plan.speedB - 1) * 100).round();
-  final changes = <String>[
-    if (pct != 0) '${pct > 0 ? 'acelerada' : 'frenada'} un ${pct.abs()} %',
-    if (plan.semitonesB != 0)
-      '${plan.semitonesB > 0 ? 'subida' : 'bajada'} '
-          '${plan.semitonesB.abs()} semitono${plan.semitonesB.abs() == 1 ? '' : 's'}',
-  ];
-  if (changes.isNotEmpty) {
-    lines.add('La voz va ${changes.join(' y ')}.');
+  final names = [a.title, b.title];
+  final parts = <String>[];
+  for (final blk in arr.blocks) {
+    final how = blk.move == null
+        ? ''
+        : '${moveName(blk.move!).toLowerCase()} → ';
+    final what = blk.mashup
+        ? 'mashup: la música de «${names[blk.song]}» con la voz de '
+              '«${names[1 - blk.song]}»'
+        : '${blk.label.toLowerCase()} de «${names[blk.song]}»';
+    parts.add('$how$what');
   }
-  return lines.join(' ');
+  return 'Fusión hecha con Sonda con ${who(a)} y ${who(b)}: '
+      '${parts.join(', ')}.';
 }
 
 // Isolate jobs live in functions of their own: a closure takes the
 // variables of the whole function it is written in, and the UI's callbacks
 // cannot go to another isolate.
 
-Future<_Analysis> _analyzeInIsolate(String path, int rate, String? specPath) =>
-    Isolate.run(() => _analyze(path, rate, specPath));
+Future<_Analysis> _analyzeInIsolate(String path, int rate) =>
+    Isolate.run(() => _analyze(path, rate));
 
 Future<Uint8List?> _coverInIsolate(String? a, String? b) => Isolate.run(() {
   Uint8List? read(String? path) {
@@ -466,8 +523,9 @@ Future<Uint8List?> _coverInIsolate(String? a, String? b) => Isolate.run(() {
 });
 
 /// In the analysis isolate: the beat and key from a mono copy at about
-/// 11 kHz, and the spectrum (the song's own file, or made here).
-Future<_Analysis> _analyze(String pcmPath, int rate, String? specPath) async {
+/// 11 kHz, and how loud the song is where it is loud (the louder half of
+/// its 0.4 s windows).
+_Analysis _analyze(String pcmPath, int rate) {
   final pcm = StereoPcm.read(pcmPath, rate);
   final frames = pcm.frames;
   final factor = max(1, (pcm.rate / 11025).round());
@@ -483,24 +541,23 @@ Future<_Analysis> _analyze(String pcmPath, int rate, String? specPath) async {
     mono[i] = acc / (factor * 2 * 32768);
   }
   final rhythm = analyzeRhythm(mono, pcm.rate ~/ factor);
-
-  SpectrumData? spectrum;
-  if (specPath != null) spectrum = await SpectrumData.load(specPath);
-  if (spectrum == null) {
-    // Not analysed yet: a spectrum from a mono copy at half the rate.
-    final half = frames ~/ 2;
-    final m = Int16List(half);
-    for (var i = 0; i < half; i++) {
-      final o = i * 4;
-      m[i] = ((d[o] + d[o + 1] + d[o + 2] + d[o + 3]) >> 2);
+  final win = max(1, (0.4 * pcm.rate / factor).round());
+  final levels = <double>[];
+  for (var i = 0; i + win <= n; i += win) {
+    var e = 0.0;
+    for (var j = i; j < i + win; j++) {
+      e += mono[j] * mono[j];
     }
-    spectrum = analyzePcm(m, sampleRate: pcm.rate ~/ 2);
+    levels.add(e / win);
   }
-  final drop = spectrum.findDrop();
+  levels.sort();
+  final loud = levels.isEmpty
+      ? 1e-6
+      : levels.sublist(levels.length ~/ 2).reduce((x, y) => x + y) /
+            (levels.length - levels.length ~/ 2);
   return _Analysis(
     rhythm.toJson(),
-    spectrum,
     frames / pcm.rate,
-    drop == null ? null : drop.inMilliseconds / 1000,
+    10 * log(loud + 1e-12) / ln10,
   );
 }
