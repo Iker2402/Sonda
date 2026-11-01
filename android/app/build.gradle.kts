@@ -67,3 +67,12 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Fusion files (FusionRenderer.kt). Same version as the music player's
+    // ExoPlayer (packages/just_audio).
+    val media3Version = "1.4.1"
+    implementation("androidx.media3:media3-transformer:$media3Version")
+    implementation("androidx.media3:media3-effect:$media3Version")
+    implementation("androidx.media3:media3-common:$media3Version")
+}

@@ -11,16 +11,18 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Decodes the audio track of any file Android can play into mono 16-bit
- * little-endian PCM, as fast as the hardware allows (no real-time playback).
- * Returns the sample rate of the written data.
+ * Decodes the audio track of any file Android can play into 16-bit
+ * little-endian PCM (mono, or interleaved stereo for the fusion), as fast as
+ * the hardware allows (no real-time playback). Returns the sample rate of
+ * the written data.
  */
 object PcmDecoder {
     /**
      * [startUs]/[durationUs] limit the decoding to one part of the file
      * (durationUs <= 0: to the end). [fullRate] keeps the file's own sample
      * rate (the quality check needs the top octave); otherwise rates of
-     * 32 kHz and more are halved, plenty for the visualiser.
+     * 32 kHz and more are halved, plenty for the visualiser. [stereo]
+     * writes left and right (always at the file's own rate).
      */
     fun decode(
         input: String,
@@ -28,6 +30,7 @@ object PcmDecoder {
         startUs: Long = 0,
         durationUs: Long = 0,
         fullRate: Boolean = false,
+        stereo: Boolean = false,
     ): Int {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
@@ -55,7 +58,7 @@ object PcmDecoder {
             codec = c
             c.configure(format, null, null, 0)
             c.start()
-            return decodeWith(extractor, c, format, output, endUs, fullRate)
+            return decodeWith(extractor, c, format, output, endUs, fullRate || stereo, stereo)
         } finally {
             // Always give the decoder back: decoders are shared by the whole
             // phone, and one left open can stop the music player from
@@ -84,6 +87,7 @@ object PcmDecoder {
         output: String,
         endUs: Long,
         fullRate: Boolean,
+        stereo: Boolean,
     ): Int {
 
         var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
@@ -114,6 +118,18 @@ object PcmDecoder {
             }
             tmp[tmpLen++] = (s and 0xff).toByte()
             tmp[tmpLen++] = ((s shr 8) and 0xff).toByte()
+        }
+
+        // Stereo: left and right as they are (a mono file on both sides;
+        // more channels: the front pair).
+        fun emitPair(l: Int, r: Int) {
+            if (tmpLen + 4 > tmp.size) {
+                out.write(tmp, 0, tmpLen); tmpLen = 0
+            }
+            tmp[tmpLen++] = (l and 0xff).toByte()
+            tmp[tmpLen++] = ((l shr 8) and 0xff).toByte()
+            tmp[tmpLen++] = (r and 0xff).toByte()
+            tmp[tmpLen++] = ((r shr 8) and 0xff).toByte()
         }
 
         try {
@@ -147,7 +163,24 @@ object PcmDecoder {
                         buf.position(info.offset)
                         buf.limit(info.offset + info.size)
                         val bb: ByteBuffer = buf.slice().order(ByteOrder.LITTLE_ENDIAN)
-                        if (pcmFloat) {
+                        if (stereo) {
+                            val right = if (channels > 1) 1 else 0
+                            if (pcmFloat) {
+                                val fb = bb.asFloatBuffer()
+                                val frames = fb.remaining() / channels
+                                for (i in 0 until frames) {
+                                    val l = (fb.get(i * channels) * 32767f).toInt().coerceIn(-32768, 32767)
+                                    val r = (fb.get(i * channels + right) * 32767f).toInt().coerceIn(-32768, 32767)
+                                    emitPair(l, r)
+                                }
+                            } else {
+                                val sb = bb.asShortBuffer()
+                                val frames = sb.remaining() / channels
+                                for (i in 0 until frames) {
+                                    emitPair(sb.get(i * channels).toInt(), sb.get(i * channels + right).toInt())
+                                }
+                            }
+                        } else if (pcmFloat) {
                             val fb = bb.asFloatBuffer()
                             val frames = fb.remaining() / channels
                             for (i in 0 until frames) {

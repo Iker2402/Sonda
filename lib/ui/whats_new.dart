@@ -6,6 +6,12 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.8.0': [
+    'Nuevo modo Fusión: elige dos canciones y Sonda las junta en una nueva. La base marca el ritmo, el tono y los graves; la otra se pone a su mismo tempo y en un tono que case, y entra justo en el estribillo, golpe con golpe.',
+    'Antes de guardar ves cómo encajan (BPM, tono y cuánto se ha cambiado), puedes escuchar el momento clave, ajustar cuánto suena cada una y mover dónde entra la segunda compás a compás.',
+    'Se guarda como una canción más (álbum «Fusiones»), con portada hecha con las dos. Si tienen vídeo, el vídeo es una mezcla de los dos: cada uno se ve más cuando su canción suena con más fuerza.',
+    'Para entrar: la tarjeta «Fusión» de Inicio o «Fusionar con otra canción» en el menú de cualquier canción.',
+  ],
   '1.7.0': [
     'Nuevo inicio: solo la S de Sonda, que se llena con el espectro de la canción y se abre justo cuando la canción explota (el estribillo o el drop). La música sigue sonando desde ahí.',
     'Inicio con más estilo: saludo con la fecha, botones nuevos y todo entra con una animación suave.',

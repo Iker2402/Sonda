@@ -605,6 +605,48 @@ class LibraryService extends ChangeNotifier {
     if (_needsAnalysis(s)) scheduleAnalysis();
   }
 
+  /// Adds a fusion made in the app: moves [file] into the music folder and
+  /// makes it a song of its own (album "Fusiones").
+  Future<Song> addFusion({
+    required String file,
+    required String title,
+    required String artist,
+    required int durationMs,
+    String? description,
+    Uint8List? cover,
+    String? genre,
+  }) async {
+    final id = _newId();
+    final fileName = '$id${p.extension(file).toLowerCase()}';
+    final dest = p.join(musicDir.path, fileName);
+    try {
+      await File(file).rename(dest);
+    } catch (_) {
+      // Another drive: copy instead.
+      await File(file).copy(dest);
+      _deleteQuietly(file);
+    }
+    final now = DateTime.now();
+    final song = Song(
+      id: id,
+      title: title,
+      artist: artist,
+      album: 'Fusiones',
+      fileName: fileName,
+      durationMs: durationMs,
+      addedAt: now.millisecondsSinceEpoch,
+      sourceKey: 'fusion|$id',
+      year: now.year,
+      genre: genre,
+    )..description = description;
+    _songs[id] = song;
+    if (cover != null) await setCoverFromBytes(song, cover);
+    _scheduleSave();
+    notifyListeners();
+    scheduleAnalysis();
+    return song;
+  }
+
   /// Adds a playlist that keeps its original id (restored from a copy).
   void restorePlaylist(Playlist pl) {
     playlists.add(pl);

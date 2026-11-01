@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app_state.dart';
 import '../../models/song.dart';
+import '../fusion_screen.dart';
 import '../song_editor.dart';
 import '../video_screen.dart';
 import '../theme.dart';
@@ -160,6 +161,14 @@ Future<void> showSongActions(
                   close();
                   player.addToQueue(song);
                   toast('Añadida a la cola');
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.auto_awesome_rounded),
+                title: const Text('Fusionar con otra canción'),
+                onTap: () {
+                  close();
+                  openFusion(context, base: song);
                 },
               ),
               ListTile(

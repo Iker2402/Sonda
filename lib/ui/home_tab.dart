@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../models/song.dart';
+import 'fusion_screen.dart';
 import 'home_screen.dart';
 import 'playlists_screen.dart';
 import 'widgets/cover_art.dart';
@@ -93,6 +94,16 @@ class HomeTab extends StatelessWidget {
                 ),
               ),
             ),
+            if (library.count >= 2)
+              SliverToBoxAdapter(
+                child: Entrance(
+                  index: 2,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+                    child: _FusionCard(onTap: () => openFusion(context)),
+                  ),
+                ),
+              ),
             if (recent.isNotEmpty) ...[
               _header(context, 'Seguir escuchando', index: 2),
               SliverToBoxAdapter(
@@ -300,6 +311,127 @@ class _BigAction extends StatelessWidget {
                     ),
                   ),
                 ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The way into "Fusión": two covers sliding into each other.
+class _FusionCard extends StatelessWidget {
+  const _FusionCard({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    // Two songs with covers, to show what it does.
+    final withCovers = library.allSongs
+        .where((s) => s.coverFile != null)
+        .take(2)
+        .toList();
+    final radius = BorderRadius.circular(22);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        gradient: LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [
+            scheme.tertiary.withValues(alpha: 0.28),
+            scheme.primary.withValues(alpha: 0.12),
+          ],
+        ),
+        border: Border.all(color: scheme.tertiary.withValues(alpha: 0.35)),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 64,
+                  height: 46,
+                  child: Stack(
+                    children: [
+                      for (var i = 0; i < 2; i++)
+                        Positioned(
+                          left: i * 20.0,
+                          top: i * 4.0,
+                          child: Transform.rotate(
+                            angle: i == 0 ? -0.12 : 0.12,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(10),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Colors.black38,
+                                    blurRadius: 8,
+                                    offset: Offset(0, 3),
+                                  ),
+                                ],
+                              ),
+                              child: i < withCovers.length
+                                  ? CoverArt(
+                                      song: withCovers[i],
+                                      size: 40,
+                                      radius: 10,
+                                    )
+                                  : Container(
+                                      width: 40,
+                                      height: 40,
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(10),
+                                        color:
+                                            (i == 0
+                                                    ? scheme.primary
+                                                    : scheme.tertiary)
+                                                .withValues(alpha: 0.6),
+                                      ),
+                                      child: const Icon(
+                                        Icons.music_note_rounded,
+                                        color: Colors.white,
+                                        size: 20,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Fusión',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        'Junta dos canciones en una nueva',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.auto_awesome_rounded, color: scheme.tertiary),
+                const SizedBox(width: 6),
               ],
             ),
           ),

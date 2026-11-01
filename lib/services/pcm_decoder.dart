@@ -63,6 +63,22 @@ class PcmDecoder {
     );
   }
 
+  /// The whole file as 16-bit interleaved stereo, for the fusion: raw at
+  /// the file's own rate on Android, a 44.1 kHz WAV on PC.
+  static Future<PcmResult> decodeStereo(String mediaPath, String outPath) async {
+    if (Platform.isAndroid) {
+      final rate = await _channel.invokeMethod<int>('decodeStereo', {
+        'input': mediaPath,
+        'output': outPath,
+      });
+      if (rate == null || rate <= 0) {
+        throw Exception('decoder returned no data');
+      }
+      return PcmResult(outPath, rate);
+    }
+    return _decodeWithMpv(mediaPath, outPath, rate: 44100, stereo: true);
+  }
+
   /// Desktop only: a 16-bit mono WAV at [rate] Hz (what Whisper wants).
   static Future<PcmResult> decodeWav(
     String mediaPath,
@@ -76,6 +92,7 @@ class PcmDecoder {
     int? rate = targetRate,
     int startMs = 0,
     int durationMs = 0,
+    bool stereo = false,
   }) async {
     final p = mk.Player(
       configuration: const mk.PlayerConfiguration(vo: 'null', muted: true),
@@ -88,7 +105,7 @@ class PcmDecoder {
       await np.setProperty('ao-pcm-file', outPath);
       await np.setProperty('ao-pcm-waveheader', 'yes');
       await np.setProperty('untimed', 'yes');
-      await np.setProperty('audio-channels', 'mono');
+      await np.setProperty('audio-channels', stereo ? 'stereo' : 'mono');
       await np.setProperty('audio-format', 's16');
       if (rate != null) await np.setProperty('audio-samplerate', '$rate');
       if (startMs > 0) {
