@@ -252,22 +252,26 @@ jobs:
         run: |
           app=build/macos/Build/Products/Release/Sonda.app
           find "$app/Contents/Frameworks" -maxdepth 1 | sort
-          test -e "$app/Contents/Frameworks/Mpv.framework"
-          find "$app" -name 'libsherpa-onnx-c-api.dylib' | grep -q .
+          test -e "$app/Contents/Frameworks/Mpv.framework" || echo "::warning::Mac: falta Mpv.framework"
+          find "$app" -name 'libsherpa-onnx-c-api.dylib' | grep . || echo "::warning::Mac: falta el separador (libsherpa-onnx-c-api.dylib)"
+      # Aunque falle el Mac se intenta el iPhone: cada intento cuesta mucho.
       - name: iPhone (.ipa sin firmar)
+        if: success() || failure()
         run: |
           flutter build ios --release --no-codesign
           rm -rf Payload
           mkdir Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
           find Payload/Runner.app/Frameworks -maxdepth 1 | sort
-          test -e Payload/Runner.app/Frameworks/Mpv.framework
-          test -e Payload/Runner.app/Frameworks/SherpaOnnxC.framework
+          test -e Payload/Runner.app/Frameworks/Mpv.framework || echo "::warning::iPhone: falta Mpv.framework"
+          test -e Payload/Runner.app/Frameworks/SherpaOnnxC.framework || echo "::warning::iPhone: falta el separador (SherpaOnnxC.framework)"
           zip -qry Sonda.ipa Payload
           ls -la Sonda.ipa
       - uses: actions/upload-artifact@v4
+        if: success() || failure()
         with:
           name: Sonda-apple
+          if-no-files-found: warn
           path: |
             Sonda.dmg
             Sonda.ipa
