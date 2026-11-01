@@ -129,7 +129,7 @@ double _read(Int16List d, int frames, int ch, double pos) {
                       t * (3 * (p1 - p2) + p3 - p0)));
 }
 
-/// The second song made faster or slower and higher or lower at once:
+/// The voice made faster or slower and higher or lower at once:
 /// grains of 46 ms, each read at the new pitch, laid every 23 ms where the
 /// new tempo wants them, each one nudged (up to ±6 ms) to where it best
 /// continues the previous one (WSOLA), so the sound stays smooth.
@@ -259,9 +259,10 @@ class _Stretcher {
   }
 }
 
-/// Mixes the fusion described by [plan] and writes it to [sink] as 16-bit
-/// stereo frames at [fusionRate], from result time [from] for [length]
-/// seconds (to the end when null). [onProgress] gets 0..1.
+/// Mixes the fusion described by [plan] (the music part [a], the voice
+/// part [b]) and writes it to [sink] as 16-bit stereo frames at
+/// [fusionRate], from result time [from] for [length] seconds (to the end
+/// when null). [onProgress] gets 0..1.
 void mixFusion({
   required StereoPcm a,
   required StereoPcm b,
@@ -279,15 +280,32 @@ void mixFusion({
   final total = max(1, last - first);
 
   final qa = a.rate / fs;
-  // Base: a gentle dip where voices sit, only while the second song plays,
-  // so its voice comes through.
-  final dip = _Biquad.peak(2200, 0.9, -3, fs.toDouble());
-  // Second song: no bass (24 dB/octave below 150 Hz): the base's kick and
-  // bass carry the low end alone.
-  final hp1 = _Biquad.highPass(150, 0.5412, fs.toDouble());
-  final hp2 = _Biquad.highPass(150, 1.3066, fs.toDouble());
+  // Music: a gentle dip where voices sit, only while the voice sings, so
+  // it comes through without turning the music down.
+  final dip = _Biquad.peak(2500, 0.8, -3.5, fs.toDouble());
+  // Voice: nothing below 90 Hz (24 dB/octave), where only the hum of what
+  // leaked from its own bass and kick would be.
+  final hp1 = _Biquad.highPass(90, 0.5412, fs.toDouble());
+  final hp2 = _Biquad.highPass(90, 1.3066, fs.toDouble());
   final regionStart = (plan.bStart * fs).round();
   final stretch = _Stretcher(b, plan, regionStart);
+
+  // Gate: under [plan.gateDb] the voice part is mostly what leaked from
+  // the other instruments; it goes down (1:3 expansion, at most -30 dB),
+  // opening in 2 ms and closing in 120 ms, so words keep their tails.
+  final gateOn = plan.gateDb > -150;
+  final gateLevel = pow(10, plan.gateDb / 20).toDouble();
+  const gateFloor = 0.0316;
+  final follow = 1 - exp(-1 / (0.010 * fs));
+  final gateOpen = 1 - exp(-1 / (0.002 * fs));
+  final gateClose = 1 - exp(-1 / (0.120 * fs));
+  var level = 0.0, gate = gateOn ? 0.0 : 1.0;
+  // How much the music dips: fully once the voice is near its singing
+  // level (20 dB over the gate), following it 20 ms in, 300 ms out.
+  final singingLevel = gateOn ? gateLevel * 10 : 0.05;
+  final duckIn = 1 - exp(-1 / (0.020 * fs));
+  final duckOut = 1 - exp(-1 / (0.300 * fs));
+  var duck = 0.0;
 
   // Limiter: 5 ms look-ahead, peaks kept under -0.5 dBFS. The frame
   // leaving the delay gets the smallest gain any frame in the window ahead
@@ -323,17 +341,29 @@ void mixFusion({
       final f = f0 + i;
       final t = f / fs;
       final env = bActive ? plan.bEnvelope(t) : 0.0;
-      // Base.
+      // Voice (the filters run always, so they never click).
+      var xl = bActive ? bl[i] : 0.0, xr = bActive ? br[i] : 0.0;
+      xl = hp2.run(0, hp1.run(0, xl));
+      xr = hp2.run(1, hp1.run(1, xr));
+      level += (max(xl.abs(), xr.abs()) - level) * follow;
+      if (gateOn) {
+        final ratio = level / gateLevel;
+        final want = ratio >= 1
+            ? 1.0
+            : max(gateFloor, ratio * ratio).toDouble();
+        gate += (want - gate) * (want > gate ? gateOpen : gateClose);
+        xl *= gate;
+        xr *= gate;
+      }
+      final sings = env * min(1.0, level * gate / singingLevel);
+      duck += (sings - duck) * (sings > duck ? duckIn : duckOut);
+      // Music.
       final pa = f * qa;
       var l = _read(a.data, a.frames, 0, pa);
       var r = _read(a.data, a.frames, 1, pa);
       final dl = dip.run(0, l), dr = dip.run(1, r);
-      l = (l + (dl - l) * env) * plan.gainA;
-      r = (r + (dr - r) * env) * plan.gainA;
-      // Second song (the filters run always, so they never click).
-      var xl = bActive ? bl[i] : 0.0, xr = bActive ? br[i] : 0.0;
-      xl = hp2.run(0, hp1.run(0, xl));
-      xr = hp2.run(1, hp1.run(1, xr));
+      l = (l + (dl - l) * duck) * plan.gainA;
+      r = (r + (dr - r) * duck) * plan.gainA;
       l += xl * env * plan.gainB;
       r += xr * env * plan.gainB;
 

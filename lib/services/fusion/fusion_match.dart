@@ -1,5 +1,6 @@
 import 'fusion_plan.dart';
 import 'rhythm.dart';
+import 'stem_stats.dart';
 
 /// How well two songs go together, in words, for the fusion screen.
 class FusionMatch {
@@ -33,7 +34,14 @@ String _keyName(int key) => RhythmInfo(bpm: 120, beatSec: 0, key: key).keyName;
 
 String _signed(num v) => v > 0 ? '+$v' : '−${v.abs()}';
 
-FusionMatch describeMatch(RhythmInfo a, RhythmInfo b, FusionPlan plan) {
+/// How well the voice of [b] goes over the music of [a]. [voice] (the
+/// voice part of [b]) tells if there is much voice at all.
+FusionMatch describeMatch(
+  RhythmInfo a,
+  RhythmInfo b,
+  FusionPlan plan, {
+  StemStats? voice,
+}) {
   final pct = ((plan.speedB - 1) * 100).round();
   final bpmB = b.bpm * plan.foldB;
   final tempo = pct == 0
@@ -50,9 +58,7 @@ FusionMatch describeMatch(RhythmInfo a, RhythmInfo b, FusionPlan plan) {
 
   final notes = <String>[];
   if (plan.tempoWarning) {
-    notes.add(
-      'Sus ritmos están lejos: la de encima se nota más rápida o más lenta.',
-    );
+    notes.add('Sus ritmos están lejos: la voz se nota más rápida o más lenta.');
   }
   if (plan.keyWarning) {
     notes.add('Sus tonos no casan del todo: puede chocar en algún momento.');
@@ -62,6 +68,12 @@ FusionMatch describeMatch(RhythmInfo a, RhythmInfo b, FusionPlan plan) {
   }
   if (a.beatStrength < 0.12 || b.beatStrength < 0.12) {
     notes.add('Una de las dos casi no tiene ritmo marcado: escúchala antes.');
+  }
+  if (voice != null && voice.littleVoice) {
+    notes.add(
+      'En la canción de la voz casi no se ha encontrado voz: puede que sea '
+      'instrumental.',
+    );
   }
 
   final dist = keyClear ? keyDistance(a.key, newKey) : 0;

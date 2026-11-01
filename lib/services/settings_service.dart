@@ -178,6 +178,12 @@ class SettingsService extends ChangeNotifier {
   String get whisperModel => _prefs.getString('whisperModel') ?? 'small';
   set whisperModel(String v) => _set(() => _prefs.setString('whisperModel', v));
 
+  /// Model that splits voice and music for the fusion ('rapida' or
+  /// 'calidad'); empty: the platform's default.
+  String get separationModel => _prefs.getString('separationModel') ?? '';
+  set separationModel(String v) =>
+      _set(() => _prefs.setString('separationModel', v));
+
   /// Videos already tried for an automatic cover (ids).
   List<String> get videoCoverTried =>
       _prefs.getStringList('videoCoverTried') ?? const [];

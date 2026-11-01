@@ -420,7 +420,7 @@ class _FusionCard extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        'Junta dos canciones en una nueva',
+                        'La música de una canción con la voz de otra',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(

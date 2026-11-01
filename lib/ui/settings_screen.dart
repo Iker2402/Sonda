@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../services/backup_service.dart';
 import '../services/downloads_watcher.dart';
+import '../services/separation_service.dart';
 import '../services/whisper_service.dart';
 import 'player_sheets.dart';
 import '../models/song.dart';
@@ -229,6 +230,8 @@ class SettingsScreen extends StatelessWidget {
               const _Section('Letras automáticas (Whisper)'),
               const _WhisperTiles(),
             ],
+            const _Section('Fusión: separar voz y música'),
+            const _SeparationTiles(),
             const _Section('Copia y sincronización'),
             ListTile(
               leading: const Icon(Icons.sync_rounded),
@@ -588,6 +591,154 @@ class _WhisperTiles extends StatelessWidget {
                 enabled: whisper.ready && missing > 0,
                 onTap: whisper.transcribeAllMissing,
               ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// The model that splits voice and music for the fusion, and the songs
+/// already split (kept so another fusion with them is instant).
+class _SeparationTiles extends StatefulWidget {
+  const _SeparationTiles();
+
+  @override
+  State<_SeparationTiles> createState() => _SeparationTilesState();
+}
+
+class _SeparationTilesState extends State<_SeparationTiles> {
+  int? _cacheBytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _measure();
+  }
+
+  Future<void> _measure() async {
+    final b = await separation.cacheBytes();
+    if (mounted) setState(() => _cacheBytes = b);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([separation, settings]),
+      builder: (context, _) {
+        final theme = Theme.of(context);
+        if (!separation.available) {
+          return const ListTile(
+            leading: Icon(Icons.info_outline_rounded),
+            title: Text('No disponible en este dispositivo'),
+            subtitle: Text(
+              'Separar la voz de la música necesita un móvil de 64 bits o el PC.',
+            ),
+          );
+        }
+        final model = separation.model;
+        final installed = separation.installed(model);
+        final mb = _cacheBytes == null
+            ? null
+            : (_cacheBytes! / (1024 * 1024)).round();
+        return Column(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.graphic_eq_rounded),
+              title: const Text('Separador'),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (SeparationService.models.length > 1)
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final m in SeparationService.models)
+                            ChoiceChip(
+                              label: Text(
+                                '${m.label} · ${m.sizeMb} MB'
+                                '${separation.installed(m) ? ' ✓' : ''}',
+                              ),
+                              selected: model.id == m.id,
+                              onSelected: separation.downloadingId != null
+                                  ? null
+                                  : (_) => settings.separationModel = m.id,
+                            ),
+                        ],
+                      ),
+                    const SizedBox(height: 6),
+                    Text('${model.description}.'),
+                  ],
+                ),
+              ),
+            ),
+            if (separation.downloadingId != null)
+              ListTile(
+                leading: const SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(strokeWidth: 2.5),
+                ),
+                title: Text(
+                  separation.unpacking
+                      ? 'Preparando el modelo…'
+                      : 'Descargando: ${((separation.downloadProgress ?? 0) * 100).round()} %',
+                ),
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: LinearProgressIndicator(
+                    value: separation.unpacking
+                        ? null
+                        : separation.downloadProgress,
+                  ),
+                ),
+                trailing: TextButton(
+                  onPressed: separation.unpacking
+                      ? null
+                      : separation.cancelDownload,
+                  child: const Text('Cancelar'),
+                ),
+              )
+            else if (installed)
+              ListTile(
+                leading: const Icon(Icons.check_circle_outline_rounded),
+                title: Text('«${model.label}» instalado'),
+                trailing: TextButton(
+                  onPressed: () => separation.deleteModel(model),
+                  child: const Text('Eliminar'),
+                ),
+              )
+            else
+              ListTile(
+                leading: const Icon(Icons.download_rounded),
+                title: Text('Descargar «${model.label}» (${model.sizeMb} MB)'),
+                subtitle: Text(
+                  separation.downloadError ?? 'Solo se descarga una vez; después todo funciona sin internet.',
+                  style: separation.downloadError != null
+                      ? TextStyle(color: theme.colorScheme.error)
+                      : null,
+                ),
+                onTap: () => separation.download(model),
+              ),
+            ListTile(
+              leading: const Icon(Icons.cleaning_services_outlined),
+              title: const Text('Borrar las canciones ya separadas'),
+              subtitle: Text(
+                mb == null
+                    ? 'Se guardan un tiempo para que otra fusión con ellas sea al momento.'
+                    : mb == 0
+                    ? 'No hay ninguna guardada.'
+                    : 'Ocupan $mb MB. Se guardan un tiempo para que otra fusión con ellas sea al momento.',
+              ),
+              enabled: (mb ?? 1) > 0,
+              onTap: () async {
+                await separation.trimCache(everything: true);
+                await _measure();
+              },
+            ),
           ],
         );
       },

@@ -65,7 +65,10 @@ class PcmDecoder {
 
   /// The whole file as 16-bit interleaved stereo, for the fusion: raw at
   /// the file's own rate on Android, a 44.1 kHz WAV on PC.
-  static Future<PcmResult> decodeStereo(String mediaPath, String outPath) async {
+  static Future<PcmResult> decodeStereo(
+    String mediaPath,
+    String outPath,
+  ) async {
     if (Platform.isAndroid) {
       final rate = await _channel.invokeMethod<int>('decodeStereo', {
         'input': mediaPath,

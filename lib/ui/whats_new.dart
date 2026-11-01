@@ -6,6 +6,13 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.9.0': [
+    'La Fusión, rehecha: ya no pone una canción encima de otra. Ahora elige una canción para la MÚSICA y otra para la VOZ: Sonda le quita la voz a la primera y saca solo la voz de la segunda, la pone a su ritmo y en un tono que case, y su estribillo cae justo en el de la música.',
+    'La voz entra y sale entre frases, sin cortar palabras; lo que se cuela de la batería de su canción entre frase y frase se apaga, y la música deja un hueco suave a la voz solo mientras canta.',
+    'La separación se hace en el propio móvil o PC, sin internet, con un modelo que se descarga una vez (34 MB). En el PC también hay uno de «Alta calidad» (64 MB): voz más limpia, pero mucho más lento. Se elige en la Fusión o en Ajustes.',
+    'Las canciones ya separadas se guardan un tiempo: hacer otra fusión con ellas es al momento. Se pueden borrar en Ajustes.',
+    'Si los dos tienen vídeo, se ve más el de la voz mientras canta.',
+  ],
   '1.8.0': [
     'Nuevo modo Fusión: elige dos canciones y Sonda las junta en una nueva. La base marca el ritmo, el tono y los graves; la otra se pone a su mismo tempo y en un tono que case, y entra justo en el estribillo, golpe con golpe.',
     'Antes de guardar ves cómo encajan (BPM, tono y cuánto se ha cambiado), puedes escuchar el momento clave, ajustar cuánto suena cada una y mover dónde entra la segunda compás a compás.',

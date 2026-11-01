@@ -4,6 +4,7 @@ import 'services/desktop_integration.dart';
 import 'services/downloads_watcher.dart';
 import 'services/sound_service.dart';
 import 'services/library_service.dart';
+import 'services/separation_service.dart';
 import 'services/settings_service.dart';
 import 'services/sync_service.dart';
 import 'services/whisper_service.dart';
@@ -16,6 +17,7 @@ late final BackupService backup;
 late final DownloadsWatcher downloads;
 late final SyncService sync;
 late final WhisperService whisper;
+late final SeparationService separation;
 late final MusicHandler player;
 
 /// Only set on Windows/Linux/macOS.

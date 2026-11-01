@@ -8,6 +8,7 @@ import '../models/song.dart';
 import '../services/fusion/fusion_match.dart';
 import '../services/fusion/fusion_plan.dart';
 import '../services/fusion/fusion_session.dart';
+import '../services/separation_service.dart';
 import 'widgets/cover_art.dart';
 import 'widgets/entrance.dart';
 
@@ -17,10 +18,11 @@ Future<void> openFusion(BuildContext context, {Song? base}) => Navigator.push(
   MaterialPageRoute(builder: (_) => FusionScreen(base: base)),
 );
 
-/// "Fusión": two songs become one. The base keeps its rhythm, key and bass;
-/// the other one is brought to its tempo and key and comes in on its big
-/// moment. It can be heard first and saved as a new song (with both videos
-/// mixed when they have them).
+/// "Fusión": the music of one song with the voice of another. Both are
+/// split into voice and music on the device; the voice is brought to the
+/// music's tempo and key and its chorus lands on the music's. It can be
+/// heard first and saved as a new song (with both videos mixed when they
+/// have them).
 class FusionScreen extends StatefulWidget {
   const FusionScreen({super.key, this.base});
   final Song? base;
@@ -32,7 +34,8 @@ class FusionScreen extends StatefulWidget {
 enum _Preview { idle, mixing, playing }
 
 class _FusionScreenState extends State<FusionScreen> {
-  late final FusionSession _session = FusionSession(library);
+  late final FusionSession _session = FusionSession(library, separation)
+    ..addListener(_changed);
   Song? _a, _b;
   FusionTrack? _ta, _tb;
   String? _errorA, _errorB;
@@ -48,20 +51,44 @@ class _FusionScreenState extends State<FusionScreen> {
   void initState() {
     super.initState();
     _session.cleanLeftovers();
+    separation.addListener(_modelChanged);
     if (widget.base != null) _choose(0, widget.base!);
   }
 
   @override
   void dispose() {
+    separation.removeListener(_modelChanged);
+    _session.removeListener(_changed);
     _playerSub?.cancel();
     _player?.dispose();
     _session.dispose();
     super.dispose();
   }
 
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  /// The model was downloaded (or changed): split what is chosen.
+  void _modelChanged() {
+    if (!mounted) return;
+    setState(() {});
+    if (!separation.ready) return;
+    for (final t in [_ta, _tb]) {
+      if (t != null && t.stems == null) _split(t);
+    }
+  }
+
+  void _split(FusionTrack t) {
+    if (!separation.ready) return;
+    _session.split(t).then((_) => _changed(), onError: (Object _) {});
+  }
+
   FusionPlan? get _plan {
     final a = _ta, b = _tb;
-    if (a == null || b == null) return null;
+    if (a == null || b == null || a.stems == null || b.stems == null) {
+      return null;
+    }
     return _session.plan(a, b, shiftBars: _shift, balance: _balance);
   }
 
@@ -88,6 +115,7 @@ class _FusionScreenState extends State<FusionScreen> {
               if (slot == 0 && _a?.id == s.id) _ta = t;
               if (slot == 1 && _b?.id == s.id) _tb = t;
             });
+            if (t.stems == null) _split(t);
           },
           onError: (Object e) {
             if (!mounted) return;
@@ -280,7 +308,12 @@ class _FusionScreenState extends State<FusionScreen> {
     final plan = _plan;
     final match = plan == null
         ? null
-        : describeMatch(_ta!.rhythm, _tb!.rhythm, plan);
+        : describeMatch(
+            _ta!.rhythm,
+            _tb!.rhythm,
+            plan,
+            voice: _tb!.stems?.stats,
+          );
     final colorA = _a == null ? scheme.primary : Color(_a!.themeColor);
     final colorB = _b == null ? scheme.tertiary : Color(_b!.themeColor);
     final ready = plan != null;
@@ -314,22 +347,31 @@ class _FusionScreenState extends State<FusionScreen> {
                   Entrance(
                     index: 0,
                     child: Text(
-                      'Junta dos canciones en una. La base marca el ritmo; '
-                      'la otra se adapta a su tempo y su tono y entra justo '
-                      'en su estribillo.',
+                      'La música de una canción con la voz de otra. Sonda '
+                      'separa la voz y la música de cada una; la voz se '
+                      'adapta al ritmo y al tono de la música y su '
+                      'estribillo cae justo en el de la otra.',
                       style: Theme.of(context).textTheme.bodyMedium
                           ?.copyWith(color: scheme.onSurfaceVariant),
                     ),
                   ),
+                  if (!separation.ready) ...[
+                    const SizedBox(height: 14),
+                    const _ModelCard(),
+                  ],
                   const SizedBox(height: 18),
                   Entrance(
                     index: 1,
                     child: _Slot(
-                      label: 'BASE',
-                      hint: 'Marca el ritmo, el tono y los graves',
+                      label: 'MÚSICA',
+                      icon: Icons.piano_rounded,
+                      hint:
+                          'Pone la música: se le quita la voz y marca el '
+                          'ritmo y el tono',
                       song: _a,
                       track: _ta,
                       error: _errorA,
+                      session: _session,
                       color: colorA,
                       onTap: () => _pick(0),
                     ),
@@ -343,11 +385,15 @@ class _FusionScreenState extends State<FusionScreen> {
                   Entrance(
                     index: 2,
                     child: _Slot(
-                      label: 'ENCIMA',
-                      hint: 'Se adapta a la base y entra en su mejor momento',
+                      label: 'VOZ',
+                      icon: Icons.mic_rounded,
+                      hint:
+                          'Pone la voz: se adapta a la música y su '
+                          'estribillo cae en el de ella',
                       song: _b,
                       track: _tb,
                       error: _errorB,
+                      session: _session,
                       color: colorB,
                       onTap: () => _pick(1),
                     ),
@@ -421,8 +467,8 @@ class _FusionScreenState extends State<FusionScreen> {
                     const SizedBox(height: 10),
                     Text(
                       _a!.isVideo || _b!.isVideo
-                          ? 'El vídeo será una mezcla de los dos: cada uno se '
-                                've más cuando su canción suena más fuerte.'
+                          ? 'El vídeo será una mezcla de los dos: el de la '
+                                'voz se ve más mientras canta.'
                           : 'Se guarda con una portada hecha con las dos.',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodySmall
@@ -442,18 +488,22 @@ class _FusionScreenState extends State<FusionScreen> {
 class _Slot extends StatelessWidget {
   const _Slot({
     required this.label,
+    required this.icon,
     required this.hint,
     required this.song,
     required this.track,
     required this.error,
+    required this.session,
     required this.color,
     required this.onTap,
   });
 
   final String label, hint;
+  final IconData icon;
   final Song? song;
   final FusionTrack? track;
   final String? error;
+  final FusionSession session;
   final Color color;
   final VoidCallback onTap;
 
@@ -474,10 +524,21 @@ class _Slot extends StatelessWidget {
     } else {
       final t = track;
       final String detail;
-      if (error != null) {
-        detail = error!;
+      final id = s.id;
+      final splitDone = session.splitting[id];
+      final failed = error ?? session.splitErrors[id];
+      var busy = false;
+      if (failed != null) {
+        detail = failed;
       } else if (t == null) {
         detail = 'Escuchando su ritmo y su tono…';
+        busy = true;
+      } else if (splitDone != null) {
+        detail = 'Separando la voz y la música… ${(splitDone * 100).round()} %';
+        busy = true;
+      } else if (session.splitWaiting.contains(id)) {
+        detail = 'Esperando su turno para separar la voz…';
+        busy = true;
       } else {
         detail = '${t.rhythm.bpm.round()} BPM · ${t.rhythm.keyName}';
       }
@@ -504,7 +565,7 @@ class _Slot extends StatelessWidget {
           const SizedBox(height: 6),
           Row(
             children: [
-              if (t == null && error == null) ...[
+              if (busy) ...[
                 SizedBox(
                   width: 12,
                   height: 12,
@@ -521,7 +582,7 @@ class _Slot extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.labelMedium?.copyWith(
-                    color: error != null ? scheme.error : color,
+                    color: failed != null ? scheme.error : color,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -572,13 +633,19 @@ class _Slot extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      label,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: color,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1.6,
-                      ),
+                    Row(
+                      children: [
+                        Icon(icon, size: 14, color: color),
+                        const SizedBox(width: 5),
+                        Text(
+                          label,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: color,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1.6,
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 3),
                     info,
@@ -620,7 +687,7 @@ class _SwapButton extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Center(
         child: Tooltip(
-          message: 'Cambiar cuál es la base',
+          message: 'Cambiar cuál pone la voz',
           child: Material(
             shape: const CircleBorder(),
             clipBehavior: Clip.antiAlias,
@@ -752,7 +819,7 @@ class _Controls extends StatelessWidget {
       color: scheme.onSurfaceVariant,
     );
     final where = switch (shift) {
-      0 => 'En su estribillo',
+      0 => 'Estribillo con estribillo',
       1 => '1 compás después',
       -1 => '1 compás antes',
       > 0 => '$shift compases después',
@@ -768,14 +835,14 @@ class _Controls extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Cuánto suena cada una',
+            'Volumen de la voz',
             style: theme.textTheme.titleSmall?.copyWith(
               fontWeight: FontWeight.w700,
             ),
           ),
           Row(
             children: [
-              Text('Base', style: small),
+              Text('Más baja', style: small),
               Expanded(
                 child: Slider(
                   value: balance,
@@ -785,13 +852,13 @@ class _Controls extends StatelessWidget {
                   onChanged: onBalance,
                 ),
               ),
-              Text('Encima', style: small),
+              Text('Más alta', style: small),
               const SizedBox(width: 8),
             ],
           ),
           const SizedBox(height: 4),
           Text(
-            'Dónde entra la de encima',
+            'Dónde cae la voz',
             style: theme.textTheme.titleSmall?.copyWith(
               fontWeight: FontWeight.w700,
             ),
@@ -1048,6 +1115,149 @@ class _SongPickerState extends State<_SongPicker> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Shown until the voice/music separator is ready: why it is needed, which
+/// one, and the button to download it (once).
+class _ModelCard extends StatelessWidget {
+  const _ModelCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return ListenableBuilder(
+      listenable: Listenable.merge([separation, settings]),
+      builder: (context, _) {
+        final Widget body;
+        if (!separation.available) {
+          body = Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.info_outline_rounded, color: scheme.error),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Este dispositivo no puede separar la voz de la música, '
+                  'así que aquí no se pueden hacer fusiones. Hace falta un '
+                  'móvil de 64 bits (casi todos los de los últimos años) o '
+                  'el PC.',
+                  style: theme.textTheme.bodyMedium,
+                ),
+              ),
+            ],
+          );
+        } else {
+          final model = separation.model;
+          final downloading = separation.downloadingId != null;
+          body = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.graphic_eq_rounded, color: scheme.primary),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Falta el separador de voz',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Para quitarle la voz a una canción y sacar la de la otra, '
+                'Sonda usa un modelo que se descarga una sola vez. Después '
+                'todo funciona sin internet.',
+                style: theme.textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 12),
+              if (SeparationService.models.length > 1)
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final m in SeparationService.models)
+                      ChoiceChip(
+                        label: Text(
+                          '${m.label} · ${m.sizeMb} MB'
+                          '${separation.installed(m) ? ' ✓' : ''}',
+                        ),
+                        selected: model.id == m.id,
+                        onSelected: downloading
+                            ? null
+                            : (_) => settings.separationModel = m.id,
+                      ),
+                  ],
+                ),
+              const SizedBox(height: 8),
+              Text(
+                '${model.description}.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (downloading) ...[
+                Text(
+                  separation.unpacking
+                      ? 'Preparando el modelo…'
+                      : 'Descargando… ${((separation.downloadProgress ?? 0) * 100).round()} %',
+                  style: theme.textTheme.labelLarge,
+                ),
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: separation.unpacking
+                        ? null
+                        : separation.downloadProgress,
+                    minHeight: 6,
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: separation.unpacking
+                        ? null
+                        : separation.cancelDownload,
+                    child: const Text('Cancelar'),
+                  ),
+                ),
+              ] else ...[
+                FilledButton.icon(
+                  onPressed: () => separation.download(model),
+                  icon: const Icon(Icons.download_rounded),
+                  label: Text('Descargar (${model.sizeMb} MB)'),
+                ),
+                if (separation.downloadError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    separation.downloadError!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.error,
+                    ),
+                  ),
+                ],
+              ],
+            ],
+          );
+        }
+        return Container(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
+            border: Border.all(color: scheme.primary.withValues(alpha: 0.35)),
+          ),
+          child: body,
+        );
+      },
     );
   }
 }

@@ -214,6 +214,87 @@ void main() {
       expect(back.frames, 6 * fusionRate);
     },
   );
+
+  test('what leaked into the voice between phrases is turned down', () {
+    // The "voice": a loud 300 Hz tone for one second of every two, and a
+    // quiet hi-hat-like 6 kHz tone (40 dB down) all the time.
+    final voice = stereo(8, (t) {
+      final sings = (t % 2) < 1;
+      return (sings ? 0.5 * sin(2 * pi * 300 * t) : 0) +
+          0.005 * sin(2 * pi * 6000 * t);
+    });
+    final silence = stereo(8, (t) => 0);
+    final plan = FusionPlan(
+      durationSec: 8,
+      bpm: 120,
+      beatSec: 0.5,
+      speedB: 1,
+      semitonesB: 0,
+      offsetSec: 0,
+      bStart: 0,
+      bEnd: 8,
+      fadeInSec: 0,
+      fadeOutSec: 0,
+      gainA: 1,
+      gainB: 1,
+      gateDb: 20 * log(0.35) / ln10 - 26,
+    );
+    double rms(Int16List x, double t0, double t1) {
+      var acc = 0.0;
+      final a = (t0 * 44100).round(), b = (t1 * 44100).round();
+      for (var i = a; i < b; i++) {
+        acc += pow(x[i * 2] / 32768, 2);
+      }
+      return sqrt(acc / (b - a));
+    }
+
+    final gated = mix(silence, voice, plan);
+    final open = mix(
+      silence,
+      voice,
+      FusionPlan.fromJson({...plan.toJson(), 'gate': -200}),
+    );
+    // Singing: as it was.
+    expect(rms(gated, 2.3, 2.8), closeTo(rms(open, 2.3, 2.8), 0.01));
+    // Between phrases: the leak is far quieter (it was 0.0035 RMS).
+    expect(rms(open, 3.4, 3.9), greaterThan(0.003));
+    expect(rms(gated, 3.4, 3.9), lessThan(0.0006));
+  });
+
+  test('the music dips a little only while the voice sings', () {
+    // Music: steady 2.5 kHz tone (right where the dip is). Voice: 300 Hz
+    // from 2 s to 4 s.
+    final music = stereo(6, (t) => 0.3 * sin(2 * pi * 2500 * t));
+    final voice = stereo(
+      6,
+      (t) => t >= 2 && t < 4 ? 0.3 * sin(2 * pi * 300 * t) : 0,
+    );
+    final plan = plainPlan(duration: 6);
+    final out = mix(music, voice, plan);
+    final musicOnly = mix(music, stereo(6, (t) => 0), plan);
+    double level(Int16List x, double t0, double t1) {
+      var acc = 0.0;
+      final a = (t0 * 44100).round(), b = (t1 * 44100).round();
+      for (var i = a; i < b; i++) {
+        acc += pow(x[i * 2] / 32768, 2);
+      }
+      return sqrt(acc / (b - a));
+    }
+
+    // Before the voice: untouched.
+    expect(level(out, 0.5, 1.5), closeTo(level(musicOnly, 0.5, 1.5), 0.002));
+    // While it sings: the 2.5 kHz tone is a few dB down (the voice adds
+    // its own 300 Hz, so compare against the sum of both levels).
+    final voiceLevel = 0.3 / sqrt2;
+    final musicLevel = level(musicOnly, 2.5, 3.5);
+    final both = level(out, 2.5, 3.5);
+    final musicThen = sqrt(max(0, both * both - voiceLevel * voiceLevel));
+    final dipDb = 20 * log(musicThen / musicLevel) / ln10;
+    expect(dipDb, lessThan(-2.5));
+    expect(dipDb, greaterThan(-4.5));
+    // Well after: back to normal.
+    expect(level(out, 5.2, 5.8), closeTo(level(musicOnly, 5.2, 5.8), 0.002));
+  });
 }
 
 extension on FusionPlan {

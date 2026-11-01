@@ -31,6 +31,24 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
+      # Separar voz y música (la Fusión) con la librería de Linux y el
+      # modelo rápido, que se baja una vez y se guarda en caché.
+      - name: Caché del modelo de separación rápido
+        id: spleeter-cache
+        uses: actions/cache@v4
+        with:
+          path: spleeter
+          key: spleeter-2stems-fp16
+      - name: Descargar el modelo de separación rápido
+        if: steps.spleeter-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 4 -o spleeter.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/source-separation-models/sherpa-onnx-spleeter-2stems-fp16.tar.bz2
+          mkdir -p spleeter && tar xjf spleeter.tar.bz2 -C spleeter --strip-components=1
+      - name: Separar voz y música (Spleeter, Linux)
+        run: |
+          export SONDA_SHERPA_LIB=$(find "${PUB_CACHE:-$HOME/.pub-cache}" -path '*sherpa_onnx_linux-*/linux/x64/libsherpa-onnx-c-api.so' | head -1)
+          echo "Librería: $SONDA_SHERPA_LIB"
+          SONDA_SEPARATION_MODEL=$PWD/spleeter flutter test test/separation_test.dart
 
   android:
     name: APK Android
@@ -131,6 +149,23 @@ jobs:
         env:
           SONDA_LIBMPV: build/windows/x64/runner/Release/libmpv-2.dll
         run: flutter test test/libmpv_test.dart
+      # La Fusión separa voz y música con las DLL que van en el exe y el
+      # modelo de alta calidad (el que usa el PC por defecto).
+      - name: Caché del modelo de separación de alta calidad
+        id: uvr-cache
+        uses: actions/cache@v4
+        with:
+          path: UVR-MDX-NET-Voc_FT.onnx
+          key: uvr-mdx-net-voc-ft
+      - name: Descargar el modelo de separación de alta calidad
+        if: steps.uvr-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: curl.exe -fsSL --retry 4 -o UVR-MDX-NET-Voc_FT.onnx https://github.com/k2-fsa/sherpa-onnx/releases/download/source-separation-models/UVR-MDX-NET-Voc_FT.onnx
+      - name: Separar voz y música (UVR, Windows)
+        env:
+          SONDA_SHERPA_LIB: build/windows/x64/runner/Release/sherpa-onnx-c-api.dll
+          SONDA_SEPARATION_MODEL: UVR-MDX-NET-Voc_FT.onnx
+        run: flutter test test/separation_test.dart
       # whisper.cpp (letras automáticas): se compila una vez por versión y se
       # guarda en caché; el exe estático va en la carpeta whisper/ de la app.
       - name: Caché de whisper-cli

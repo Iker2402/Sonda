@@ -16,6 +16,7 @@ import 'services/mpv_tuning.dart';
 import 'services/power.dart';
 import 'services/settings_service.dart';
 import 'services/sync_service.dart';
+import 'services/separation_service.dart';
 import 'services/whisper_service.dart';
 import 'ui/app.dart';
 import 'ui/widgets/entrance.dart';
@@ -40,6 +41,7 @@ Future<void> main(List<String> args) async {
   downloads = DownloadsWatcher(library, settings);
   sync = SyncService(library, backup);
   whisper = WhisperService(library, settings);
+  separation = SeparationService(library, settings);
   // Desktop: every libmpv player gets the sound chain (equalizer, Realce,
   // 360°). Android: the chain inside the players gets its settings.
   JustAudioMediaKit.onPlayerCreated = (p) {
