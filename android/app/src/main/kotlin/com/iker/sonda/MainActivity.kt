@@ -84,10 +84,52 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    /// One exact frame at [ms], as JPEG (the cover chosen by hand).
+    private fun grabFrameAt(input: String, ms: Long): ByteArray? {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(input)
+            val us = ms * 1000
+            val bmp: Bitmap = (if (Build.VERSION.SDK_INT >= 27)
+                retriever.getScaledFrameAtTime(
+                    us, MediaMetadataRetriever.OPTION_CLOSEST, 1280, 1280
+                )
+            else
+                retriever.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST)
+            ) ?: return null
+            val stream = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.JPEG, 92, stream)
+            bmp.recycle()
+            return stream.toByteArray()
+        } finally {
+            try {
+                retriever.release()
+            } catch (e: Exception) {
+            }
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/media")
             .setMethodCallHandler { call, result ->
+                if (call.method == "frameAt") {
+                    val input = call.argument<String>("input")
+                    val ms = call.argument<Number>("ms")?.toLong() ?: 0L
+                    if (input == null) {
+                        result.error("args", "input required", null)
+                        return@setMethodCallHandler
+                    }
+                    executor.execute {
+                        try {
+                            val frame = grabFrameAt(input, ms)
+                            mainHandler.post { result.success(frame) }
+                        } catch (e: Exception) {
+                            mainHandler.post { result.error("frameAt", e.message, null) }
+                        }
+                    }
+                    return@setMethodCallHandler
+                }
                 if (call.method != "frames") {
                     result.notImplemented()
                     return@setMethodCallHandler

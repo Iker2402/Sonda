@@ -71,12 +71,39 @@ class _NowPlayingVideoState extends State<NowPlayingVideo> {
     }
   }
 
-  /// Follows play/pause and corrects drift against the audio position.
-  void _keepInSync(VideoBackend b) {
+  /// When the last correction seek was made, and how far apart audio and
+  /// video may drift before the next one.
+  DateTime _lastSeek = DateTime.fromMillisecondsSinceEpoch(0);
+  int _tolerance = _baseTolerance;
+  static const _baseTolerance = 400; // ms
+  bool _checking = false;
+
+  /// Follows play/pause and speed, and corrects drift against the audio.
+  ///
+  /// A seek is not instant: the decoder goes back to the previous keyframe
+  /// and decodes up to the target, and meanwhile the picture lags. Seeking
+  /// again during that time (the old behaviour, every 0.7 s) made videos
+  /// with keyframes far apart, or any video while the app was busy starting
+  /// up, jump back and forth for ever: the "tirones". Now there is a pause
+  /// after each correction, and if the video still lags the tolerance grows
+  /// instead of seeking in a loop.
+  Future<void> _keepInSync(VideoBackend b) async {
+    if (_checking) return;
+    _checking = true;
+    try {
+      await _syncOnce(b);
+    } catch (_) {
+      // The player went away meanwhile (song changed, screen closed).
+    } finally {
+      _checking = false;
+    }
+  }
+
+  Future<void> _syncOnce(VideoBackend b) async {
     if (player.currentSong.value?.id != widget.song.id) return;
-    final audioPos = player.position;
+    if (b.speed != player.speed) b.setSpeed(player.speed);
     if (player.playing && !b.playing) {
-      b.seek(audioPos);
+      _seek(b, player.position);
       b.play();
       return;
     }
@@ -84,10 +111,27 @@ class _NowPlayingVideoState extends State<NowPlayingVideo> {
       b.pause();
       return;
     }
-    if (player.playing) {
-      final drift = (b.position - audioPos).inMilliseconds.abs();
-      if (drift > 350) b.seek(audioPos);
+    if (!player.playing) return;
+    final videoPos = await b.currentPosition();
+    if (_backend != b) return;
+    final drift = (videoPos - player.position).inMilliseconds.abs();
+    if (drift <= _tolerance) {
+      // In step again: back to the normal tolerance.
+      if (drift < _baseTolerance) _tolerance = _baseTolerance;
+      return;
     }
+    final since = DateTime.now().difference(_lastSeek);
+    if (since < const Duration(milliseconds: 2500)) return; // still settling
+    if (since < const Duration(seconds: 8)) {
+      // The previous correction did not hold: allow more drift next time.
+      _tolerance = (_tolerance * 2).clamp(_baseTolerance, 3000);
+    }
+    _seek(b, player.position);
+  }
+
+  void _seek(VideoBackend b, Duration to) {
+    _lastSeek = DateTime.now();
+    b.seek(to);
   }
 
   void _close() {
@@ -96,6 +140,8 @@ class _NowPlayingVideoState extends State<NowPlayingVideo> {
     _backend?.dispose();
     _backend = null;
     _ready = false;
+    _tolerance = _baseTolerance;
+    _lastSeek = DateTime.fromMillisecondsSinceEpoch(0);
   }
 
   @override

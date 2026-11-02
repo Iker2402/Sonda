@@ -15,6 +15,7 @@ import 'package:sonda/services/fusion/fusion_engine.dart';
 import 'package:sonda/services/fusion/fusion_arrange.dart';
 import 'package:sonda/services/fusion/fusion_render.dart';
 import 'package:sonda/services/sound_service.dart';
+import 'package:sonda/services/video_frames.dart';
 
 void main() {
   final lib = Platform.environment['SONDA_LIBMPV'];
@@ -91,6 +92,44 @@ void main() {
     },
     skip: skip,
     timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
+    'FrameGrabber takes the exact frame asked for (cover picker)',
+    () async {
+      // Red for 3 s, then blue (one keyframe only, so the grabber must
+      // decode up to the exact time): a frame on each side of the cut.
+      // Make it with: ffmpeg -f lavfi -i "color=c=black:s=160x120:r=25:d=6,
+      //   geq=r='if(lt(T,3),255,0)':g=0:b='if(lt(T,3),0,255)'"
+      //   -c:v libx264 -g 250 -pix_fmt yuv420p rojo-azul.mp4
+      final video = Platform.environment['SONDA_TEST_VIDEO']!;
+      final g = FrameGrabber(video);
+      try {
+        for (final (at, red) in [
+          (const Duration(milliseconds: 2800), true),
+          (const Duration(milliseconds: 3200), false),
+          (const Duration(milliseconds: 1000), true),
+        ]) {
+          final jpg = await g.at(at);
+          expect(jpg, isNotNull, reason: 'sin fotograma en $at');
+          final im = img.decodeJpg(jpg!)!;
+          final px = im.getPixel(im.width ~/ 2, im.height ~/ 2);
+          expect(
+            red ? px.r > px.b : px.b > px.r,
+            isTrue,
+            reason: 'fotograma equivocado en $at: $px',
+          );
+        }
+      } finally {
+        g.dispose();
+      }
+    },
+    skip:
+        skip ??
+        ((Platform.environment['SONDA_TEST_VIDEO'] ?? '').isEmpty
+            ? 'SONDA_TEST_VIDEO no definido'
+            : null),
+    timeout: const Timeout(Duration(minutes: 1)),
   );
 
   group('fusion file', () {

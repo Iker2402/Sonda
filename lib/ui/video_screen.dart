@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../app_state.dart';
 import '../models/song.dart';
 import '../services/video_backend.dart';
+import '../services/video_frames.dart';
 import 'theme.dart';
 
 /// Opens the full-screen video player for a song that is a video file.
@@ -176,6 +177,32 @@ class _Overlay extends StatelessWidget {
   final Song song;
   final VideoBackend backend;
 
+  /// The frame on screen right now becomes the song's cover.
+  Future<void> _frameAsCover(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final at = backend.position;
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Sacando el fotograma…'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+    final frame = await VideoFrames.grabAt(library.musicPath(song), at);
+    final ok = frame != null && await library.coverFromFrame(song, frame);
+    if (ok && player.currentSong.value?.id == song.id) player.refreshCurrent();
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            ok
+                ? 'Portada cambiada (${formatDuration(at)})'
+                : 'No se pudo sacar ese fotograma',
+          ),
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -219,6 +246,12 @@ class _Overlay extends StatelessWidget {
                       ),
                     ],
                   ),
+                ),
+                IconButton(
+                  color: Colors.white,
+                  tooltip: 'Poner este fotograma de portada',
+                  icon: const Icon(Icons.add_photo_alternate_outlined),
+                  onPressed: () => _frameAsCover(context),
                 ),
               ],
             ),
