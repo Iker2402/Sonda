@@ -116,6 +116,7 @@ class _Picture extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tint = Theme.of(context).colorScheme.surface;
+    final blur = settings.backdropBlur;
     return IgnorePointer(
       // The blur spreads past the edges; the clip keeps it (untinted) from
       // showing as a dark strip around the page.
@@ -123,10 +124,14 @@ class _Picture extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
+            // Ajustes > Difuminado del vídeo de fondo (0 = nítido). The
+            // filter stays in the tree (only disabled) so the video is not
+            // reloaded when the slider passes through 0.
             ImageFiltered(
+              enabled: blur > 0,
               imageFilter: ui.ImageFilter.blur(
-                sigmaX: 9,
-                sigmaY: 9,
+                sigmaX: blur > 0 ? blur : 0.01,
+                sigmaY: blur > 0 ? blur : 0.01,
                 tileMode: TileMode.clamp,
               ),
               child: NowPlayingVideo(song: song, decorative: true),
