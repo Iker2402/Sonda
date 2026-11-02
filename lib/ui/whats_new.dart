@@ -6,6 +6,12 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.13.0': [
+    'Elige tú la portada de un vídeo: en «Editar canción» › «Elegir fotograma» recorres el vídeo entero, fotograma a fotograma si quieres, y usas el que más te guste. También desde el vídeo a pantalla completa, con el botón de la esquina: el fotograma que se ve pasa a ser la portada.',
+    'Arreglado: la barra de «Difuminado del vídeo de fondo» no se movía al arrastrarla (el fondo sí cambiaba). Lo mismo le pasaba al selector del modo ligero.',
+    'Arreglado: algunos vídeos de fondo iban a tirones, sobre todo al abrir la app. Sonda intentaba corregir el desfase con la música saltando una y otra vez antes de que el vídeo llegase al sitio; ahora espera a que se asiente y solo corrige cuando hace falta. También sigue la velocidad de reproducción.',
+    'Arreglado: al borrar la canción que sonaba, la música se paraba en vez de seguir con la siguiente.',
+  ],
   '1.12.0': [
     'Las listas de reproducción se quedan en bucle: al acabar la última canción vuelven a empezar, igual que la cola de Inicio.',
     'Sonda recuerda el modo de repetición (sin repetir, todas o una) aunque cierres la app. De serie, todas.',

@@ -762,7 +762,14 @@ class _LiteModeTile extends StatelessWidget {
   const _LiteModeTile();
 
   @override
-  Widget build(BuildContext context) {
+  // A const child of the settings list is not rebuilt with it, so it
+  // listens to the settings itself.
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([settings, Power.instance]),
+    builder: (context, _) => _build(context),
+  );
+
+  Widget _build(BuildContext context) {
     final power = Power.instance;
     final mode = settings.liteMode;
     final auto = power.lowEnd
@@ -855,7 +862,14 @@ class _BackdropBlurTile extends StatelessWidget {
   const _BackdropBlurTile();
 
   @override
-  Widget build(BuildContext context) {
+  // A const child of the settings list is not rebuilt with it, so it
+  // listens to the settings itself.
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([settings, Power.instance]),
+    builder: (context, _) => _build(context),
+  );
+
+  Widget _build(BuildContext context) {
     final blur = settings.backdropBlur;
     const def = SettingsService.defaultBackdropBlur;
     final enabled = settings.animatedBackground;

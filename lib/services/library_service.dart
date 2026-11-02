@@ -504,6 +504,29 @@ class LibraryService extends ChangeNotifier {
     return true;
   }
 
+  /// Makes [frame] (a JPEG grabbed from the video) the cover of [s], cut
+  /// to a square the same way as the automatic covers.
+  Future<bool> coverFromFrame(Song s, Uint8List frame) async {
+    CoverResult? res;
+    try {
+      res = await coverFromVideoFrames(
+        frames: [frame],
+        coversDir: coversDir.path,
+        id: s.id,
+      );
+    } catch (e) {
+      debugPrint('cover from frame: $e');
+    }
+    if (res == null) return false;
+    final old = coverPath(s);
+    s.coverFile = res.fileName;
+    s.seedColor = res.seedColor;
+    update(s);
+    if (old != null) _deleteQuietly(old);
+    onCoverChanged?.call(s);
+    return true;
+  }
+
   bool _videoCoversRunning = false;
 
   /// Gives a cover to the videos imported before covers came from frames.

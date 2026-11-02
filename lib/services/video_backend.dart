@@ -39,6 +39,13 @@ abstract class VideoBackend {
   Future<void> play();
   Future<void> pause();
   Future<void> setVolume(double v);
+  double get speed;
+  Future<void> setSpeed(double v);
+
+  /// The position read from the engine right now. [position] can be up to
+  /// half a second old on Android (video_player only refreshes it twice a
+  /// second), too coarse to keep the picture in step with the music.
+  Future<Duration> currentPosition() async => position;
   void dispose();
 
   Future<void> togglePlay() => playing ? pause() : play();
@@ -138,6 +145,13 @@ class _ExoBackend extends VideoBackend {
   @override
   Future<void> setVolume(double v) =>
       _c?.setVolume(v.clamp(0.0, 1.0)) ?? Future.value();
+  @override
+  Future<Duration> currentPosition() async =>
+      await _c?.position ?? Duration.zero;
+  @override
+  double get speed => _c?.value.playbackSpeed ?? 1;
+  @override
+  Future<void> setSpeed(double v) => _c?.setPlaybackSpeed(v) ?? Future.value();
 
   bool _disposed = false;
 
@@ -217,6 +231,10 @@ class _MpvBackend extends VideoBackend {
   Future<void> pause() => _p.pause();
   @override
   Future<void> setVolume(double v) => _p.setVolume((v * 100).clamp(0, 100));
+  @override
+  double get speed => _p.state.rate;
+  @override
+  Future<void> setSpeed(double v) => _p.setRate(v);
 
   bool _disposed = false;
 

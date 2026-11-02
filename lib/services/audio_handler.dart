@@ -870,11 +870,18 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
 
   void _onSongRemoved(String id) {
     final current = currentSong.value;
+    final wasPlaying = _player.playing;
     _original.removeWhere((s) => s.id == id);
     final wasCurrent = current?.id == id;
-    final idx = _songs.indexWhere((s) => s.id == id);
-    if (idx < 0) return;
-    _songs.removeAt(idx);
+    final firstIdx = _songs.indexWhere((s) => s.id == id);
+    if (firstIdx < 0) return;
+    // The same song can be in the queue more than once (Reproducir a
+    // continuación): every copy goes, and the current index follows.
+    var before = 0;
+    for (var i = 0; i < _index && i < _songs.length; i++) {
+      if (_songs[i].id == id) before++;
+    }
+    _songs.removeWhere((s) => s.id == id);
     if (wasCurrent) {
       _completeFadeNow();
       for (final p in _players) {
@@ -885,10 +892,15 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
         currentSong.value = null;
         mediaItem.add(null);
       } else {
-        _playIndex(idx.clamp(0, _songs.length - 1), autoplay: _player.playing);
+        // Whatever came after it plays next, and keeps playing if the
+        // music was playing (read before stopping the players).
+        _playIndex(
+          (_index - before).clamp(0, _songs.length - 1),
+          autoplay: wasPlaying,
+        );
       }
-    } else if (idx < _index) {
-      _index--;
+    } else {
+      _index -= before;
     }
     _publishQueue();
     _broadcast();

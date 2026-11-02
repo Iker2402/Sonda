@@ -5,6 +5,7 @@ import '../models/song.dart';
 import '../services/audio_quality.dart';
 import '../services/library_service.dart';
 import '../services/metadata_cleaner.dart';
+import 'frame_picker.dart';
 import 'lyrics_editor.dart';
 import 'theme.dart';
 import 'widgets/cover_art.dart';
@@ -101,6 +102,13 @@ class _SongEditorState extends State<SongEditor> {
     }
   }
 
+  Future<void> _pickFrame() async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => FramePickerScreen(song: song)),
+    );
+    if (changed == true && mounted) setState(() {});
+  }
+
   void _changed() {
     library.update(song);
     if (player.currentSong.value?.id == song.id) player.refreshCurrent();
@@ -149,12 +157,18 @@ class _SongEditorState extends State<SongEditor> {
                         icon: const Icon(Icons.image_rounded),
                         label: const Text('Cambiar portada'),
                       ),
-                      if (song.isVideo)
+                      if (song.isVideo) ...[
                         OutlinedButton.icon(
-                          onPressed: _busy ? null : _coverFromVideo,
+                          onPressed: _busy ? null : _pickFrame,
                           icon: const Icon(Icons.movie_filter_rounded),
-                          label: const Text('Fotograma del vídeo'),
+                          label: const Text('Elegir fotograma'),
                         ),
+                        TextButton.icon(
+                          onPressed: _busy ? null : _coverFromVideo,
+                          icon: const Icon(Icons.auto_awesome_rounded),
+                          label: const Text('Automático'),
+                        ),
+                      ],
                       if (song.coverFile != null)
                         TextButton(
                           onPressed: () {
