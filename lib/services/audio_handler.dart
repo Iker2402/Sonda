@@ -38,6 +38,15 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     library.onCoverChanged = (s) {
       if (currentSong.value?.id == s.id) refreshCurrent();
     };
+    playbackState.add(
+      playbackState.value.copyWith(
+        repeatMode:
+            AudioServiceRepeatMode.values
+                .where((m) => m.name == settings.repeatMode)
+                .firstOrNull ??
+            AudioServiceRepeatMode.all,
+      ),
+    );
     settings.addListener(_applySettings);
     _applySettings();
     Power.instance.addListener(_wakeTicker);
@@ -322,13 +331,18 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
   // ------------------------------------------------------------- public API
 
   /// Plays [songs] starting at [start]. If [shuffle] is set the order is mixed
-  /// (keeping the chosen song first).
+  /// (keeping the chosen song first). [loop] makes the queue start again
+  /// when it ends (playlists), even if repetition was switched off.
   Future<void> playSongs(
     List<Song> songs, {
     int start = 0,
     bool? shuffle,
+    bool loop = false,
   }) async {
     if (songs.isEmpty) return;
+    if (loop && repeatMode == AudioServiceRepeatMode.none) {
+      await setRepeatMode(AudioServiceRepeatMode.all);
+    }
     _original = List.of(songs);
     final wantShuffle = shuffle ?? shuffleOn;
     if (wantShuffle) {
@@ -508,6 +522,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) async {
     playbackState.add(playbackState.value.copyWith(repeatMode: repeatMode));
+    settings.repeatMode = repeatMode.name;
   }
 
   @override

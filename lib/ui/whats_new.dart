@@ -6,6 +6,11 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.12.0': [
+    'Las listas de reproducción se quedan en bucle: al acabar la última canción vuelven a empezar, igual que la cola de Inicio.',
+    'Sonda recuerda el modo de repetición (sin repetir, todas o una) aunque cierres la app. De serie, todas.',
+    'Nuevo en Ajustes: «Difuminado del vídeo de fondo». Desde nítido del todo hasta muy difuminado; «Restablecer» lo deja como estaba.',
+  ],
   '1.11.0': [
     'La Fusión, hecha de nuevo: ya no es una voz encima de la música de otra. Ahora crea una canción nueva con las dos: Sonda encuentra las partes de cada una (intro, estrofas, estribillos, puente, final) y las va alternando, cada una a su ritmo, como en un mashup de verdad.',
     'Las partes se unen como lo haría un DJ: mezcla con cambio de graves cuando los ritmos casan, eco, subida con ruido y filtro, parón de plato, la voz sola antes de que entre la música, o la voz de una cantando sobre la batería de la otra.',

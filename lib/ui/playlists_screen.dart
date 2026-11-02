@@ -274,6 +274,7 @@ class PlaylistDetail extends StatelessWidget {
                                       : () => player.playSongs(
                                           songs,
                                           shuffle: false,
+                                          loop: true,
                                         ),
                                   icon: const Icon(Icons.play_arrow_rounded),
                                 ),
@@ -285,6 +286,7 @@ class PlaylistDetail extends StatelessWidget {
                                       : () => player.playSongs(
                                           songs,
                                           shuffle: true,
+                                          loop: true,
                                         ),
                                   icon: const Icon(Icons.shuffle_rounded),
                                 ),
@@ -323,7 +325,7 @@ class PlaylistDetail extends StatelessWidget {
                     key: ValueKey(songs[i].id),
                     song: songs[i],
                     playlist: playlist,
-                    onTap: () => player.playSongs(songs, start: i),
+                    onTap: () => player.playSongs(songs, start: i, loop: true),
                     trailing: ReorderableDragStartListener(
                       index: i,
                       child: const Padding(

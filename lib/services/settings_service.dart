@@ -69,6 +69,15 @@ class SettingsService extends ChangeNotifier {
   bool get animatedBackground => _prefs.getBool('animatedBg') ?? true;
   set animatedBackground(bool v) => _set(() => _prefs.setBool('animatedBg', v));
 
+  /// How much the video behind the menus is blurred (0 = sharp).
+  static const defaultBackdropBlur = 9.0;
+  static const maxBackdropBlur = 30.0;
+  double get backdropBlur =>
+      _prefs.getDouble('backdropBlur') ?? defaultBackdropBlur;
+  set backdropBlur(double v) => _set(
+    () => _prefs.setDouble('backdropBlur', v.clamp(0.0, maxBackdropBlur)),
+  );
+
   /// Light mode: 'auto' (on for phones and PCs with little memory), 'on'
   /// or 'off'. Removes the background video, blurs and most animation.
   String get liteMode => _prefs.getString('liteMode') ?? 'auto';
@@ -84,6 +93,11 @@ class SettingsService extends ChangeNotifier {
           .firstOrNull ??
       SortMode.recientes;
   set sortMode(SortMode v) => _set(() => _prefs.setString('sortMode', v.name));
+
+  /// Repeat mode of the queue: 'none', 'all' (default: the queue starts
+  /// again when it ends) or 'one'. Remembered between launches.
+  String get repeatMode => _prefs.getString('repeatMode') ?? 'all';
+  set repeatMode(String v) => _prefs.setString('repeatMode', v);
 
   // Session restore (not notified, written frequently).
   List<String> get lastQueue => _prefs.getStringList('lastQueue') ?? const [];

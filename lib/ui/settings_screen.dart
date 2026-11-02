@@ -6,6 +6,7 @@ import '../app_state.dart';
 import '../services/backup_service.dart';
 import '../services/downloads_watcher.dart';
 import '../services/separation_service.dart';
+import '../services/settings_service.dart';
 import '../services/whisper_service.dart';
 import 'player_sheets.dart';
 import '../models/song.dart';
@@ -141,6 +142,7 @@ class SettingsScreen extends StatelessWidget {
               value: settings.animatedBackground,
               onChanged: (v) => settings.animatedBackground = v,
             ),
+            const _BackdropBlurTile(),
             const _LiteModeTile(),
             if (Platform.isWindows)
               SwitchListTile(
@@ -846,4 +848,52 @@ void _showCredits(BuildContext context) {
       ],
     ),
   );
+}
+
+/// How blurred the video behind the menus is, from sharp (0) to very soft.
+class _BackdropBlurTile extends StatelessWidget {
+  const _BackdropBlurTile();
+
+  @override
+  Widget build(BuildContext context) {
+    final blur = settings.backdropBlur;
+    const def = SettingsService.defaultBackdropBlur;
+    final enabled = settings.animatedBackground;
+    final changed = (blur - def).abs() > 0.01;
+    final percent = (blur / SettingsService.maxBackdropBlur * 100).round();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListTile(
+          enabled: enabled,
+          leading: const Icon(Icons.lens_blur_rounded),
+          title: const Text('Difuminado del vídeo de fondo'),
+          subtitle: Text(
+            blur == 0
+                ? 'Sin difuminar: el vídeo se ve nítido'
+                : changed
+                ? 'Difuminado al $percent %'
+                : 'Difuminado al $percent % (el de siempre)',
+          ),
+          trailing: TextButton(
+            onPressed: enabled && changed
+                ? () => settings.backdropBlur = def
+                : null,
+            child: const Text('Restablecer'),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Slider(
+            value: blur,
+            min: 0,
+            max: SettingsService.maxBackdropBlur,
+            divisions: 30,
+            label: blur == 0 ? 'Nítido' : '$percent %',
+            onChanged: enabled ? (v) => settings.backdropBlur = v : null,
+          ),
+        ),
+      ],
+    );
+  }
 }
