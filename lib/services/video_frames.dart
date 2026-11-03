@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' as mk;
+import 'package:path/path.dart' as p;
 
+import 'fusion/fusion_render.dart' show encodeWithMpv;
 import 'media_processing.dart';
 import 'mpv_tuning.dart';
 
@@ -114,6 +116,44 @@ class VideoFrames {
     } finally {
       g.dispose();
     }
+  }
+
+  /// The frame of [path] at [at] for a cover chosen by hand (PNG on the
+  /// PC, JPEG on Android). On the PC libmpv decodes it in encoding mode,
+  /// straight from the file to an image: the screenshot of a paused player
+  /// can come back as a frame that is not the one asked for on some
+  /// builds, and here the frame has to be exactly the one chosen. Falls
+  /// back to [grabAt].
+  static Future<Uint8List?> exactFrame(String path, Duration at) async {
+    if (Platform.isAndroid) return grabAt(path, at);
+    Directory? dir;
+    try {
+      dir = await Directory.systemTemp.createTemp('sonda_fotograma');
+      final out = p.join(dir.path, 'fotograma.png');
+      final error = await encodeWithMpv(path, [
+        ('o', out),
+        ('of', 'image2'),
+        ('ovc', 'png'),
+        ('frames', '1'),
+        ('start', (at.inMicroseconds / 1e6).toStringAsFixed(3)),
+        ('hr-seek', 'yes'),
+        ('aid', 'no'),
+        ('audio', 'no'),
+        ('sid', 'no'),
+      ]);
+      final f = File(out);
+      if (error == null && await f.exists() && await f.length() > 0) {
+        return await f.readAsBytes();
+      }
+      debugPrint('exact frame at $at: ${error ?? 'nothing written'}');
+    } catch (e) {
+      debugPrint('exact frame at $at: $e');
+    } finally {
+      try {
+        await dir?.delete(recursive: true);
+      } catch (_) {}
+    }
+    return grabAt(path, at);
   }
 }
 

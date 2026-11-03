@@ -34,7 +34,9 @@ class FusionScreen extends StatefulWidget {
 enum _Preview { idle, mixing, playing }
 
 class _FusionScreenState extends State<FusionScreen> {
-  late final FusionSession _session = FusionSession(library, separation)
+  // Kept by [fusionJobs]: what is being split or saved goes on after the
+  // screen closes.
+  late final FusionSession _session = fusionJobs.attach()
     ..addListener(_changed);
   Song? _a, _b;
   FusionTrack? _ta, _tb;
@@ -58,18 +60,42 @@ class _FusionScreenState extends State<FusionScreen> {
     super.initState();
     _session.cleanLeftovers();
     separation.addListener(_modelChanged);
-    if (widget.base != null) _choose(0, widget.base!);
+    fusionJobs.addListener(_changed);
+    // What was chosen last time (still in the library), unless a song
+    // comes with the screen.
+    Song? kept(Song? s) => s == null ? null : library.byId(s.id);
+    final base = widget.base;
+    final a = base ?? kept(fusionJobs.songA);
+    final b = kept(fusionJobs.songB);
+    final length = fusionJobs.length, seed = fusionJobs.seed;
+    if (a != null) _choose(0, a);
+    if (b != null && b.id != a?.id) _choose(1, b);
+    if (base == null) {
+      _length = length;
+      _seed = seed;
+    }
+    _remember();
   }
 
   @override
   void dispose() {
     separation.removeListener(_modelChanged);
+    fusionJobs.removeListener(_changed);
     _session.removeListener(_changed);
     _playerSub?.cancel();
     _positionSub?.cancel();
     _player?.dispose();
-    _session.dispose();
+    fusionJobs.detach();
     super.dispose();
+  }
+
+  /// What is chosen, for the next time the screen opens.
+  void _remember() {
+    fusionJobs
+      ..songA = _a
+      ..songB = _b
+      ..length = _length
+      ..seed = _seed;
   }
 
   void _changed() {
@@ -127,6 +153,7 @@ class _FusionScreenState extends State<FusionScreen> {
       }
       _seed = 0;
     });
+    _remember();
     _session
         .track(s)
         .then(
@@ -161,6 +188,7 @@ class _FusionScreenState extends State<FusionScreen> {
       _errorB = ea;
       _seed = 0;
     });
+    _remember();
   }
 
   Future<void> _pick(int slot) async {
@@ -184,6 +212,7 @@ class _FusionScreenState extends State<FusionScreen> {
       if (next == null || was == null || sig(next) != was) break;
     }
     setState(() {});
+    _remember();
   }
 
   // ------------------------------------------------------------ preview
@@ -269,107 +298,23 @@ class _FusionScreenState extends State<FusionScreen> {
 
   // --------------------------------------------------------------- save
 
-  Future<void> _save() async {
+  /// Saves in the background: the screen can be left, and a notice shows
+  /// anywhere in the app when it is ready.
+  void _save() {
     final a = _ta, b = _tb, arr = _plan;
-    if (a == null || b == null || arr == null) return;
+    if (a == null || b == null || arr == null || fusionJobs.saving) return;
     _stopPreview();
-    final progress = ValueNotifier<(double, String)>((0, 'Preparando'));
-    final dialog = showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) =>
-          _SavingDialog(progress: progress, onCancel: _session.cancel),
-    );
-    ({Song song, String level})? result;
-    Object? error;
-    try {
-      result = await _session.save(
-        a,
-        b,
-        arr,
-        onProgress: (d, what) => progress.value = (d, what),
-      );
-    } catch (e) {
-      debugPrint('Fusion save failed: $e');
-      error = e;
-    }
-    if (!mounted) return;
-    Navigator.of(context, rootNavigator: true).pop();
-    await dialog;
-    progress.dispose();
-    if (!mounted) return;
-    if (result == null) {
-      if (error is! FusionCancelled) {
-        _toast('No se pudo guardar la fusión');
-      }
-      return;
-    }
-    await _showDone(result.song, result.level);
-  }
-
-  Future<void> _showDone(Song song, String level) async {
-    final note = switch (level) {
-      'audio' when (_a?.isVideo ?? false) || (_b?.isVideo ?? false) =>
-        'Este dispositivo no pudo crear el vídeo, así que se ha guardado '
-            'solo el sonido.',
-      _ => null,
-    };
-    final play = await showDialog<bool>(
-      context: context,
-      builder: (d) => AlertDialog(
-        icon: const Icon(Icons.auto_awesome_rounded),
-        title: const Text('¡Fusión lista!'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                CoverArt(song: song, size: 64, radius: 14),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        song.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Guardada en tu música, en el álbum «Fusiones»',
-                        style: Theme.of(d).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            if (note != null) ...[
-              const SizedBox(height: 14),
-              Text(note, style: Theme.of(d).textTheme.bodySmall),
-            ],
-          ],
+    fusionJobs.save(a, b, arr);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Creando la fusión. Puedes seguir usando Sonda: te aviso cuando '
+            'esté lista.',
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(d, false),
-            child: const Text('Hacer otra'),
-          ),
-          FilledButton.icon(
-            onPressed: () => Navigator.pop(d, true),
-            icon: const Icon(Icons.play_arrow_rounded),
-            label: const Text('Escuchar'),
-          ),
-        ],
-      ),
-    );
-    if (play == true && mounted) {
-      await player.playSongs([song]);
-      if (mounted) Navigator.pop(context);
-    }
+      );
   }
 
   void _toast(String msg) =>
@@ -384,6 +329,7 @@ class _FusionScreenState extends State<FusionScreen> {
     final colorA = _a == null ? scheme.primary : Color(_a!.themeColor);
     final colorB = _b == null ? scheme.tertiary : Color(_b!.themeColor);
     final ready = arr != null;
+    final job = fusionJobs.job;
 
     return Scaffold(
       extendBodyBehindAppBar: true,
@@ -488,6 +434,7 @@ class _FusionScreenState extends State<FusionScreen> {
                       onLength: (v) {
                         _stopPreview();
                         setState(() => _length = v);
+                        _remember();
                       },
                       onAnother: _another,
                     ),
@@ -529,12 +476,35 @@ class _FusionScreenState extends State<FusionScreen> {
                           enabled: ready,
                           colorA: colorA,
                           colorB: colorB,
-                          label: 'Guardar como canción nueva',
+                          progress: job?.progress,
+                          label: job == null
+                              ? 'Guardar como canción nueva'
+                              : 'Creando la fusión · '
+                                    '${(job.progress * 100).round()} %',
                           onTap: _save,
                         ),
                       ),
                     ],
                   ),
+                  if (job != null) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${job.what}. Puedes salir y seguir usando '
+                            'Sonda: te aviso cuando esté lista.',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: scheme.onSurfaceVariant),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: fusionJobs.cancel,
+                          child: const Text('Cancelar'),
+                        ),
+                      ],
+                    ),
+                  ],
                   if (ready) ...[
                     const SizedBox(height: 10),
                     Text(
@@ -1213,19 +1183,25 @@ class _GlowButton extends StatelessWidget {
     required this.colorB,
     required this.label,
     required this.onTap,
+    this.progress,
   });
   final bool enabled;
   final Color colorA, colorB;
   final String label;
   final VoidCallback onTap;
 
+  /// While saving: how much is done (it fills up and cannot be tapped).
+  final double? progress;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final radius = BorderRadius.circular(26);
+    final busy = progress != null;
+    final tappable = enabled && !busy;
     return AnimatedOpacity(
       duration: const Duration(milliseconds: 200),
-      opacity: enabled ? 1 : 0.45,
+      opacity: enabled || busy ? 1 : 0.45,
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: radius,
@@ -1235,7 +1211,7 @@ class _GlowButton extends StatelessWidget {
               Color.lerp(colorB, scheme.tertiary, 0.35)!,
             ],
           ),
-          boxShadow: enabled
+          boxShadow: enabled || busy
               ? [
                   BoxShadow(
                     color: Color.lerp(
@@ -1253,96 +1229,67 @@ class _GlowButton extends StatelessWidget {
           type: MaterialType.transparency,
           child: InkWell(
             borderRadius: radius,
-            onTap: enabled ? onTap : null,
+            onTap: tappable ? onTap : null,
             child: SizedBox(
               height: 52,
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.auto_awesome_rounded,
-                        color: Colors.white,
-                        size: 19,
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 15,
+              child: Stack(
+                children: [
+                  if (busy)
+                    Positioned.fill(
+                      child: ClipRRect(
+                        borderRadius: radius,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: AnimatedFractionallySizedBox(
+                            duration: const Duration(milliseconds: 400),
+                            widthFactor: progress!.clamp(0.02, 1.0),
+                            heightFactor: 1,
+                            child: const ColoredBox(color: Color(0x33FFFFFF)),
                           ),
                         ),
                       ),
-                    ],
+                    ),
+                  Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (busy)
+                            const SizedBox(
+                              width: 17,
+                              height: 17,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.2,
+                                color: Colors.white,
+                              ),
+                            )
+                          else
+                            const Icon(
+                              Icons.auto_awesome_rounded,
+                              color: Colors.white,
+                              size: 19,
+                            ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SavingDialog extends StatefulWidget {
-  const _SavingDialog({required this.progress, required this.onCancel});
-  final ValueNotifier<(double, String)> progress;
-  final VoidCallback onCancel;
-
-  @override
-  State<_SavingDialog> createState() => _SavingDialogState();
-}
-
-class _SavingDialogState extends State<_SavingDialog> {
-  var _cancelling = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final progress = widget.progress;
-    return PopScope(
-      canPop: false,
-      child: AlertDialog(
-        actions: [
-          TextButton(
-            onPressed: _cancelling
-                ? null
-                : () {
-                    setState(() => _cancelling = true);
-                    widget.onCancel();
-                  },
-            child: Text(_cancelling ? 'Cancelando…' : 'Cancelar'),
-          ),
-        ],
-        title: const Text('Creando la fusión'),
-        content: ValueListenableBuilder<(double, String)>(
-          valueListenable: progress,
-          builder: (context, v, _) => Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(v.$2),
-              const SizedBox(height: 14),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  value: v.$1 <= 0 ? null : v.$1,
-                  minHeight: 6,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '${(v.$1 * 100).round()} %',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
           ),
         ),
       ),

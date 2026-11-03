@@ -21,12 +21,15 @@ abstract class VideoBackend {
   /// [silent] is for the muted previews (the background video): no sound
   /// at all and, above all, it never takes the audio focus from the music
   /// player. Otherwise Android pauses the song as soon as the preview starts.
+  /// [exact] is for picking a frame: every frame decoded in full and seeks
+  /// landing on the exact frame (PC only).
   Future<void> open(
     String path, {
     required Duration startAt,
     required double volume,
     bool play = true,
     bool silent = false,
+    bool exact = false,
   });
   Widget buildView({BoxFit fit = BoxFit.contain});
   Duration get position;
@@ -73,6 +76,7 @@ class _ExoBackend extends VideoBackend {
     required double volume,
     bool play = true,
     bool silent = false,
+    bool exact = false,
   }) async {
     final c = VideoPlayerController.file(
       File(path),
@@ -187,14 +191,16 @@ class _MpvBackend extends VideoBackend {
     required double volume,
     bool play = true,
     bool silent = false,
+    bool exact = false,
   }) async {
     // The controller must exist before open(): it enables video decoding.
     _vc;
-    await tuneMpv(_p, decorativeVideo: silent);
-    if (silent) {
+    await tuneMpv(_p, decorativeVideo: silent && !exact);
+    final np = _p.platform;
+    if (np is mk.NativePlayer) {
       // The preview needs no audio track: nothing to decode or output.
-      final np = _p.platform;
-      if (np is mk.NativePlayer) await np.setProperty('aid', 'no');
+      if (silent) await np.setProperty('aid', 'no');
+      if (exact) await np.setProperty('hr-seek', 'yes');
     }
     await _p.setVolume(silent ? 0 : (volume * 100).clamp(0, 100));
     _sub = _p.stream.completed.listen((c) {

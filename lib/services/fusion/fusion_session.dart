@@ -56,8 +56,9 @@ class _Analysis {
   final double loud;
 }
 
-/// Everything about making fusions while the fusion screen is open: the
-/// decoded songs (kept in a folder of its own, deleted at the end), their
+/// Everything about making fusions (kept by [FusionJobs] while the fusion
+/// screen is open or something is being made): the decoded songs (kept
+/// in a folder of its own, deleted at the end), their
 /// parts and maps (kept a while by [SeparationService]), the result heard
 /// first and the final file.
 class FusionSession extends ChangeNotifier {
@@ -272,6 +273,10 @@ class FusionSession extends ChangeNotifier {
   void _notify() {
     if (!_disposed) notifyListeners();
   }
+
+  /// A song is being split or analysed, or waiting its turn.
+  bool get busy =>
+      splitting.isNotEmpty || splitWaiting.isNotEmpty || _splits.isNotEmpty;
 
   /// The plan: a new song made of the layers of [a] and [b] (both
   /// analysed).

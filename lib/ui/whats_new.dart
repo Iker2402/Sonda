@@ -6,6 +6,12 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.18.0': [
+    'La Fusión ya no te deja esperando: dale a «Guardar» y sigue usando Sonda con normalidad (escuchar música, mirar tus listas, ir a Ajustes…). Arriba ves una pastilla con cómo va, y al tocarla vuelves a la Fusión.',
+    'Cuando la fusión está lista, aparece arriba un aviso que se ilumina con los colores de las dos canciones, con «Escuchar» para ponerla al momento. Si sales de la Fusión y vuelves, siguen elegidas las mismas canciones.',
+    'PC: «Elegir fotograma» ahora es el vídeo de verdad, en pausa. Mueve la barra, avanza fotograma a fotograma o dale a reproducir y páralo donde quieras: el fotograma que ves es exactamente el que se usa como portada (antes podía coger el que sonaba de fondo).',
+    'El botón de portada del vídeo a pantalla completa también coge ahora el fotograma exacto.',
+  ],
   '1.17.0': [
     'Volumen uniforme de verdad: antes solo bajaba las canciones muy fuertes, y las flojas se quedaban flojas aunque las pusieras al 100 %. Ahora también sube las flojas (hasta 12 dB), con un limitador para que no distorsionen. Viene activado y está en Ajustes.',
     'Letras desde internet: en una canción sin letra, «Buscar en internet» la trae de LRCLIB (gratis y abierto), sincronizada si la hay. En Ajustes › Letras se buscan las de todas las canciones que no tienen. Se guardan y luego funcionan sin conexión.',
