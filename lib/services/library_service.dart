@@ -431,9 +431,9 @@ class LibraryService extends ChangeNotifier {
         year: meta.year,
         genre: meta.genre,
       )..description = meta.description;
-      // Videos without artwork: the most colourful frame becomes the cover.
+      // Videos without artwork: the best frame becomes the cover.
       if (song.coverFile == null && song.isVideo) {
-        final cover = await _coverFromVideo(id, dest.path);
+        final cover = await _coverFromVideo(id, dest.path, song.durationMs);
         if (cover != null) {
           song.coverFile = cover.fileName;
           song.seedColor = cover.seedColor;
@@ -476,8 +476,14 @@ class LibraryService extends ChangeNotifier {
   String _newId() =>
       '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}${_rand.nextInt(1 << 20).toRadixString(36)}';
 
-  Future<CoverResult?> _coverFromVideo(String id, String path) async {
-    final frames = await VideoFrames.grab(path);
+  /// The cover of a video: the frame that looks most like a cover (see
+  /// [VideoFrames.coverCandidates]).
+  Future<CoverResult?> _coverFromVideo(
+    String id,
+    String path,
+    int durationMs,
+  ) async {
+    final frames = await VideoFrames.coverCandidates(path, durationMs);
     if (frames.isEmpty) return null;
     try {
       return await coverFromVideoFrames(
@@ -491,10 +497,10 @@ class LibraryService extends ChangeNotifier {
     }
   }
 
-  /// Replaces the cover of a video with its most colourful frame.
+  /// Replaces the cover of a video with its best frame.
   Future<bool> coverFromVideo(Song s) async {
     if (!s.isVideo) return false;
-    final res = await _coverFromVideo(s.id, musicPath(s));
+    final res = await _coverFromVideo(s.id, musicPath(s), s.durationMs);
     if (res == null) return false;
     final old = coverPath(s);
     s.coverFile = res.fileName;

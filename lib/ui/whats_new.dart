@@ -14,6 +14,11 @@ const changelog = <String, List<String>>{
     'La primera vez con cada canción tarda más: separarla en cuatro pistas lleva alrededor de un minuto en un PC. Después queda guardada y ya es inmediato.',
     'En móviles con menos de 8 GB de RAM se usa el separador de antes (voz y música), porque el nuevo necesita mucha memoria.',
   ],
+  '1.14.0': [
+    'Portadas automáticas de los vídeos mucho mejores: Sonda ya no se queda con el fotograma más colorido sin más. Ahora busca uno que parezca una portada de verdad: nítido (sin el borrón de un movimiento), sin fundidos a negro ni mezclas entre dos planos, con formas grandes que se ven bien en pequeño (un primer plano, una cara, un personaje) y sin pantallas de texto como créditos o letras.',
+    'Mira el doble de momentos del vídeo y, alrededor de los dos mejores, vuelve a mirar un poco antes y un poco después para quedarse con el instante más limpio.',
+    'Las portadas que ya tienes no cambian solas. Para rehacer la de un vídeo: «Editar canción» › «Automático».',
+  ],
   '1.13.0': [
     'Elige tú la portada de un vídeo: en «Editar canción» › «Elegir fotograma» recorres el vídeo entero, fotograma a fotograma si quieres, y usas el que más te guste. También desde el vídeo a pantalla completa, con el botón de la esquina: el fotograma que se ve pasa a ser la portada.',
     'Arreglado: la barra de «Difuminado del vídeo de fondo» no se movía al arrastrarla (el fondo sí cambiaba). Lo mismo le pasaba al selector del modo ligero.',
