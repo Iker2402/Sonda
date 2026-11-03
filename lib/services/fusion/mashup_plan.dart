@@ -309,6 +309,9 @@ MashupPlan planMashup(MashupMap a, MashupMap b, {int seed = 0}) {
         )
         .toList();
     if (c.isEmpty) c = bl.where((x) => kinds.contains(x.kind)).toList();
+    // Whole phrases rather than the scraps at the start or the end.
+    final whole = c.where((x) => x.b - x.a >= 6).toList();
+    if (whole.isNotEmpty) c = whole;
     if (c.isEmpty) {
       // An instrumental: its blocks by level.
       c = bl
@@ -329,7 +332,7 @@ MashupPlan planMashup(MashupMap a, MashupMap b, {int seed = 0}) {
   }
 
   /// The chords (song, block) where voice block [vx] of song [vs] fits
-  /// best, a little in favour of the other song's.
+  /// best, in favour of the other song's (that is the mashup).
   (double, int, _Block) bestHarm(int vs, _Block vx, Set<_Kind> kinds) {
     var best = (-1.0, 0, blocks[0].first);
     for (var hs = 0; hs < 2; hs++) {
@@ -340,6 +343,8 @@ MashupPlan planMashup(MashupMap a, MashupMap b, {int seed = 0}) {
             .toList();
       }
       if (c.isEmpty) c = blocks[hs];
+      final whole = c.where((y) => y.b - y.a >= 6).toList();
+      if (whole.isNotEmpty) c = whole;
       for (final y in c) {
         final f =
             _fit(
@@ -351,7 +356,9 @@ MashupPlan planMashup(MashupMap a, MashupMap b, {int seed = 0}) {
               shift[vs],
               shift[hs],
             ) +
-            (hs != vs ? 0.02 : 0);
+            (hs != vs ? 0.06 : 0) +
+            // Full music for a chorus, not a quiet intro.
+            0.01 * y.e;
         if (f > best.$1) best = (f, hs, y);
       }
     }
@@ -469,10 +476,13 @@ MashupPlan planMashup(MashupMap a, MashupMap b, {int seed = 0}) {
           .toList();
     }
     if (c.isEmpty) c = blocks[hs];
+    final whole = c.where((y) => y.b - y.a >= 6).toList();
+    if (whole.isNotEmpty) c = whole;
     for (final y in c) {
       final s =
           _fit(maps[first], c1.a, maps[hs], y.a, 8, shift[first], shift[hs]) +
-          _fit(maps[s2], c2.a, maps[hs], y.a, 8, shift[s2], shift[hs]);
+          _fit(maps[s2], c2.a, maps[hs], y.a, 8, shift[s2], shift[hs]) +
+          0.02 * y.e;
       if (s > fin.$1) fin = (s, hs, y);
     }
   }

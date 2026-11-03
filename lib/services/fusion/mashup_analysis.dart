@@ -3,7 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import '../spectrum.dart' show fft;
-import 'rhythm.dart';
+import 'rhythm.dart' show keyFromChroma, trackBeats;
 
 /// What the studio mashup needs to know about one song, measured on its
 /// separated parts: where every bar starts (on the drums, so live
@@ -137,15 +137,11 @@ MashupMap? analyzeMashupParts({
   final rate = on.rate;
   final env = on.env;
   if (env.length < rate * 8) return null;
-  final period = tempoPeriod(env, rate);
+  final period = _tempo(env, rate);
   final tracked = [
     for (final f in trackBeats(env, period)) f / rate + _onsetDelay,
   ];
   if (tracked.length < 16) return null;
-  mashupLog?.call(
-    'period ${(60 * rate / period).toStringAsFixed(1)} bpm, tracked '
-    '${[for (var i = 1; i < min(12, tracked.length); i++) (tracked[i] - tracked[i - 1]).toStringAsFixed(3)]}',
-  );
   var (beats, steady) = _gridFit(env, rate, tracked);
   // Counted between 70 and 160 BPM.
   var beat = _median([
@@ -302,6 +298,68 @@ MashupMap? analyzeMashupParts({
   );
 }
 
+/// The beat period in onset frames: the lag (60..200 BPM) whose multiples
+/// (1 to 4 times) repeat the onsets best, with a mild preference for the
+/// speeds songs are usually counted at. On the normalised autocorrelation
+/// (mean taken away), so the comb is not won by a steady background.
+double _tempo(Float64List env, double rate) {
+  final n = env.length;
+  var mean = 0.0;
+  for (final v in env) {
+    mean += v;
+  }
+  mean /= n;
+  final x = Float64List(n);
+  var e0 = 0.0;
+  for (var i = 0; i < n; i++) {
+    x[i] = env[i] - mean;
+    e0 += x[i] * x[i];
+  }
+  final minLag = (rate * 60 / 200).floor();
+  final maxLag = (rate * 60 / 60).ceil();
+  final ac = Float64List(maxLag * 4 + 3);
+  for (var lag = 1; lag < ac.length && lag < n; lag++) {
+    var s = 0.0;
+    for (var i = lag; i < n; i++) {
+      s += x[i] * x[i - lag];
+    }
+    ac[lag] = e0 > 0 ? s / e0 : 0;
+  }
+  double peak(double lag) {
+    final i = lag.round();
+    var m = -1.0;
+    for (var d = -1; d <= 1; d++) {
+      if (i + d > 0 && i + d < ac.length) m = max(m, ac[i + d]);
+    }
+    return m;
+  }
+
+  var best = minLag.toDouble();
+  var bestScore = -1e9;
+  for (var lag = minLag; lag <= maxLag; lag++) {
+    final bpm = 60 * rate / lag;
+    final oct = log(bpm / 110) / ln2;
+    final prior = exp(-0.5 * oct * oct);
+    var comb = 0.0;
+    for (var k = 1; k <= 4; k++) {
+      comb += peak(lag * k.toDouble());
+    }
+    final score = comb / 4 * (0.7 + 0.3 * prior);
+    if (score > bestScore) {
+      bestScore = score;
+      best = lag.toDouble();
+    }
+  }
+  final i = best.toInt();
+  if (i > 1 && i + 1 < ac.length) {
+    final a = ac[i - 1], b = ac[i], c = ac[i + 1];
+    final d = a - 2 * b + c;
+    if (d < 0) best += (0.5 * (a - c) / d).clamp(-0.5, 0.5);
+  }
+  mashupLog?.call('tempo ${(60 * rate / best).toStringAsFixed(1)} bpm');
+  return best;
+}
+
 /// Debug output of the analysis (tests).
 void Function(String)? mashupLog;
 
@@ -438,24 +496,50 @@ const _onsetHop = 256;
   final grid = <double>[
     for (var t = phi - (phi / p).floor() * p; t < tEnd; t += p) t,
   ];
-  // Drift: the tracker's beats far from the grid for a long stretch.
+  // Drift (a live recording): stretches where the tracker's beats are far
+  // from the grid and land on clearly stronger onsets than the grid's. Where
+  // both are weak (a break without drums) the tracker may just wander.
+  double at(double t) {
+    final f = (t - _onsetDelay) * rate;
+    if (f < 0) return 0;
+    final fi = f.floor();
+    if (fi + 1 >= n) return 0;
+    final fr = f - fi;
+    return o[fi] * (1 - fr) + o[fi + 1] * fr;
+  }
+
   final far = <bool>[];
+  final gridAt = <double>[];
   var g = 0;
   for (final b in tracked) {
     while (g + 1 < grid.length && grid[g + 1] <= b) {
       g++;
     }
-    var d = (grid[g] - b).abs();
-    if (g + 1 < grid.length) d = min(d, (grid[g + 1] - b).abs());
-    far.add(d > 0.06);
-  }
-  for (var i = 0; i + 8 <= far.length; i++) {
-    var c = 0;
-    for (var j = i; j < i + 8; j++) {
-      if (far[j]) c++;
+    var near = grid[g];
+    if (g + 1 < grid.length && (grid[g + 1] - b).abs() < (near - b).abs()) {
+      near = grid[g + 1];
     }
-    if (c >= 6) return (tracked, false);
+    far.add((near - b).abs() > 0.06);
+    gridAt.add(near);
   }
+  var drifting = 0, windows = 0;
+  for (var i = 0; i + 16 <= tracked.length; i += 8) {
+    var f = 0;
+    var st = 0.0, sg = 0.0;
+    for (var j = i; j < i + 16; j++) {
+      if (far[j]) f++;
+      st += at(tracked[j]);
+      sg += at(gridAt[j]);
+    }
+    windows++;
+    if (f >= 8 && st > 1.3 * sg) drifting++;
+  }
+  mashupLog?.call(
+    'grid ${(60 / p).toStringAsFixed(2)} bpm; far beats '
+    '${far.where((f) => f).length}/${far.length}; drifting windows '
+    '$drifting/$windows',
+  );
+  if (windows > 0 && drifting / windows > 0.15) return (tracked, false);
   return (grid, true);
 }
 

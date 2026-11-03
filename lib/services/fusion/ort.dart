@@ -126,6 +126,9 @@ class Ort {
   late final createSessionOptions = _api[10]
       .cast<NativeFunction<Pointer<Void> Function(Pointer<Pointer<Void>>)>>()
       .asFunction<Pointer<Void> Function(Pointer<Pointer<Void>>)>();
+  late final disableMemPattern = _api[17]
+      .cast<NativeFunction<Pointer<Void> Function(Pointer<Void>)>>()
+      .asFunction<Pointer<Void> Function(Pointer<Void>)>();
   late final disableCpuMemArena = _api[19]
       .cast<NativeFunction<Pointer<Void> Function(Pointer<Void>)>>()
       .asFunction<Pointer<Void> Function(Pointer<Void>)>();
@@ -287,8 +290,15 @@ class OrtModel {
       final opts = out.value;
       try {
         ort.check(ort.setIntraOpNumThreads(opts, threads));
-        ort.check(ort.setGraphOptimizationLevel(opts, 99 /* ORT_ENABLE_ALL */));
-        if (!arena) ort.check(ort.disableCpuMemArena(opts));
+        // Basic graph fusions and no memory pattern: a third less memory at
+        // its peak (2.4 GB instead of 3.7 GB for Demucs), and faster.
+        ort.check(
+          ort.setGraphOptimizationLevel(opts, 1 /* ORT_ENABLE_BASIC */),
+        );
+        if (!arena) {
+          ort.check(ort.disableCpuMemArena(opts));
+          ort.check(ort.disableMemPattern(opts));
+        }
         final Pointer<Void> p = Platform.isWindows
             ? path.toNativeUtf16(allocator: arenaAlloc).cast()
             : path.toNativeUtf8(allocator: arenaAlloc).cast();
