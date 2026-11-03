@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 
 import 'app_state.dart';
+import 'services/fusion/fusion_jobs.dart';
 import 'services/home_widget.dart';
 import 'services/audio_handler.dart';
 import 'services/backup_service.dart';
@@ -50,6 +51,7 @@ Future<void> main(List<String> args) async {
   sync = SyncService(library, backup);
   whisper = WhisperService(library, settings);
   separation = SeparationService(library, settings);
+  fusionJobs = FusionJobs(library, separation);
   // Desktop: every libmpv player gets the sound chain (equalizer, Realce,
   // 360°). Android: the chain inside the players gets its settings.
   JustAudioMediaKit.onPlayerCreated = (p) {

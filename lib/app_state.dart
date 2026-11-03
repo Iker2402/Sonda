@@ -2,6 +2,7 @@ import 'services/audio_handler.dart';
 import 'services/backup_service.dart';
 import 'services/desktop_integration.dart';
 import 'services/downloads_watcher.dart';
+import 'services/fusion/fusion_jobs.dart';
 import 'services/sound_service.dart';
 import 'services/library_service.dart';
 import 'services/separation_service.dart';
@@ -18,6 +19,9 @@ late final DownloadsWatcher downloads;
 late final SyncService sync;
 late final WhisperService whisper;
 late final SeparationService separation;
+
+/// Fusions being made, also while the rest of the app is used.
+late final FusionJobs fusionJobs;
 late final MusicHandler player;
 
 /// Only set on Windows/Linux/macOS.

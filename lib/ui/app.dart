@@ -5,7 +5,11 @@ import '../models/song.dart';
 import 'home_screen.dart';
 import 'splash_screen.dart';
 import 'theme.dart';
+import 'widgets/fusion_notice.dart';
 import 'widgets/video_backdrop.dart';
+
+/// The app's Navigator, for what lives above it (the fusion notice).
+final appNavigator = GlobalKey<NavigatorState>();
 
 class MusicApp extends StatelessWidget {
   const MusicApp({super.key, this.showSplash = false});
@@ -24,6 +28,7 @@ class MusicApp extends StatelessWidget {
             : SongStyle.vibrante;
         return MaterialApp(
           title: 'Sonda',
+          navigatorKey: appNavigator,
           navigatorObservers: [coverWatcher],
           debugShowCheckedModeBanner: false,
           themeMode: settings.themeMode,
@@ -35,8 +40,12 @@ class MusicApp extends StatelessWidget {
           darkTheme: buildTheme(
             schemeFor(seed: seed, style: style, brightness: Brightness.dark),
           ),
-          builder: (context, child) =>
-              AppBackdrop(child: child ?? const SizedBox.shrink()),
+          builder: (context, child) => AppBackdrop(
+            child: FusionNotice(
+              navigatorKey: appNavigator,
+              child: child ?? const SizedBox.shrink(),
+            ),
+          ),
           home: showSplash
               ? const SplashGate(child: HomeScreen())
               : const HomeScreen(),

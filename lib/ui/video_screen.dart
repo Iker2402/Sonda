@@ -189,7 +189,7 @@ class _Overlay extends StatelessWidget {
         duration: Duration(seconds: 2),
       ),
     );
-    final frame = await VideoFrames.grabAt(library.musicPath(song), at);
+    final frame = await VideoFrames.exactFrame(library.musicPath(song), at);
     final ok = frame != null && await library.coverFromFrame(song, frame);
     if (ok && player.currentSong.value?.id == song.id) player.refreshCurrent();
     messenger
