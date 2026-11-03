@@ -99,6 +99,10 @@ class LibraryService extends ChangeNotifier {
         for (final j in (data['playlists'] as List? ?? const [])) {
           playlists.add(Playlist.fromJson(j as Map<String, dynamic>));
         }
+        for (final j in (data['plays'] as List? ?? const [])) {
+          final e = j as List;
+          plays.add((id: e[0] as String, at: (e[1] as num).toInt()));
+        }
       } catch (e) {
         // Keep a copy of the broken file instead of silently losing it.
         await f.copy(
@@ -164,18 +168,51 @@ class LibraryService extends ChangeNotifier {
     return list;
   }
 
+  /// Songs matching [query] in the title, artist, album, genre, year or,
+  /// from 3 letters on, the lyrics (see [loadLyricsIndex]).
   List<Song> search(String query) {
     final q = _normalize(query);
     final all = sorted(_songs.values);
     if (q.isEmpty) return all;
+    final inLyrics = q.length >= 3;
     return all
         .where(
           (s) =>
               _normalize(s.title).contains(q) ||
               _normalize(s.artist).contains(q) ||
-              _normalize(s.album).contains(q),
+              _normalize(s.album).contains(q) ||
+              (s.genre != null && _normalize(s.genre!).contains(q)) ||
+              (s.year != null && '${s.year}' == q.trim()) ||
+              (inLyrics && (_lyricsIndex[s.id]?.contains(q) ?? false)),
         )
         .toList();
+  }
+
+  /// Lyrics of every song, normalised and without LRC time tags, for the
+  /// search. Read once from disk, in the background, the first time the
+  /// search is used.
+  final Map<String, String> _lyricsIndex = {};
+  bool _lyricsIndexed = false;
+
+  static final _lrcTag = RegExp(r'\[[^\]]*\]');
+
+  Future<void> loadLyricsIndex() async {
+    if (_lyricsIndexed) return;
+    _lyricsIndexed = true;
+    for (final s in _songs.values.toList()) {
+      if (s.lyricsFile == null) continue;
+      try {
+        final text = await readLyrics(s);
+        if (text != null) _indexLyrics(s, text);
+      } catch (_) {}
+    }
+    notifyListeners();
+  }
+
+  void _indexLyrics(Song s, String text) {
+    _lyricsIndex[s.id] = _normalize(
+      text.replaceAll(_lrcTag, ' ').replaceAll(RegExp(r'\s+'), ' '),
+    );
   }
 
   List<Song> get favorites => sorted(_songs.values.where((s) => s.favorite));
@@ -688,9 +725,23 @@ class LibraryService extends ChangeNotifier {
     update(s);
   }
 
+  /// Every play with its time (seconds since 1970), for the statistics.
+  /// Kept for a bit over a year.
+  final List<({String id, int at})> plays = [];
+  static const _maxPlays = 20000;
+
   void markPlayed(Song s) {
     s.playCount++;
     s.lastPlayedAt = DateTime.now().millisecondsSinceEpoch;
+    final now = s.lastPlayedAt ~/ 1000;
+    plays.add((id: s.id, at: now));
+    final oldest = now - 400 * 24 * 3600;
+    if (plays.length > _maxPlays || plays.first.at < oldest) {
+      plays.removeWhere((e) => e.at < oldest);
+      if (plays.length > _maxPlays) {
+        plays.removeRange(0, plays.length - _maxPlays);
+      }
+    }
     _scheduleSave();
     // No notify: avoids rebuilding lists on every track change.
   }
@@ -808,6 +859,7 @@ class LibraryService extends ChangeNotifier {
     final isLrc = RegExp(r'\[\d{1,3}:\d{1,2}').hasMatch(text);
     final name = '${s.id}${isLrc ? '.lrc' : '.txt'}';
     await File(p.join(lyricsDir.path, name)).writeAsString(text);
+    if (_lyricsIndexed) _indexLyrics(s, text);
     if (old != null && p.basename(old) != name) _deleteQuietly(old);
     s.lyricsFile = name;
     update(s);
@@ -891,6 +943,26 @@ class LibraryService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Puts the songs of [pl] in the order of [ids] (the ones shown); ids
+  /// of songs no longer in the library keep their place at the end.
+  void setPlaylistOrder(Playlist pl, List<String> ids) {
+    final rest = pl.songIds.where((id) => !ids.contains(id)).toList();
+    pl.songIds
+      ..clear()
+      ..addAll(ids)
+      ..addAll(rest);
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// Puts [id] back in [pl] at [index] (undo of a removal).
+  void insertInPlaylist(Playlist pl, String id, int index) {
+    if (pl.songIds.contains(id)) return;
+    pl.songIds.insert(index.clamp(0, pl.songIds.length), id);
+    _scheduleSave();
+    notifyListeners();
+  }
+
   void reorderPlaylist(Playlist pl, int oldIndex, int newIndex) {
     final id = pl.songIds.removeAt(oldIndex);
     pl.songIds.insert(newIndex, id);
@@ -931,6 +1003,9 @@ class LibraryService extends ChangeNotifier {
       'version': 1,
       'songs': _songs.values.map((s) => s.toJson()).toList(),
       'playlists': playlists.map((pl) => pl.toJson()).toList(),
+      'plays': [
+        for (final e in plays) [e.id, e.at],
+      ],
     });
     // Write to a temp file and rename: a crash never leaves a half-written index.
     final tmp = File('${_indexFile.path}.tmp');

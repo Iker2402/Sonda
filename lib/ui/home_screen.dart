@@ -15,7 +15,6 @@ import 'songs_tab.dart';
 import 'whats_new.dart';
 import 'widgets/mini_player.dart';
 import 'widgets/sonda_logo.dart';
-import 'widgets/video_backdrop.dart';
 
 bool get isDesktop =>
     Platform.isWindows || Platform.isLinux || Platform.isMacOS;
@@ -133,7 +132,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final scheme = Theme.of(context).colorScheme;
     Widget scaffold = Scaffold(
-      // The background (plain colour + playing video) is painted below.
+      // The background (plain colour + playing video) is AppBackdrop's.
       backgroundColor: Colors.transparent,
       body: SafeArea(
         bottom: false,
@@ -185,15 +184,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
               ],
             ),
-    );
-
-    // Plain background, then the playing video (except in Ajustes).
-    scaffold = Stack(
-      children: [
-        Positioned.fill(child: ColoredBox(color: scheme.surface)),
-        Positioned.fill(child: VideoBackdrop(active: _tab != 3)),
-        scaffold,
-      ],
     );
 
     if (isDesktop) {

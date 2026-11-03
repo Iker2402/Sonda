@@ -15,7 +15,11 @@ class CoverWatcher extends NavigatorObserver with ChangeNotifier {
 
   bool get covered => _covering.isNotEmpty;
 
-  bool _counts(Route<dynamic> r) => r is PageRoute && r.opaque && !r.isFirst;
+  /// Only the screens that paint their own full background (reproductor,
+  /// karaoke, vídeo) hide the backdrop; every other page is transparent
+  /// and shows it.
+  bool _counts(Route<dynamic> r) =>
+      r is PageRoute && r.opaque && r.settings.name == fullScreenRoute.name;
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
@@ -49,20 +53,44 @@ class CoverWatcher extends NavigatorObserver with ChangeNotifier {
 
 final coverWatcher = CoverWatcher();
 
+/// Settings for the routes of screens with their own full background, so
+/// the shared backdrop below stops (and stops decoding) while they show.
+const fullScreenRoute = RouteSettings(name: 'pantalla-completa');
+
+/// The whole app's background, below the navigator: plain colour, then the
+/// playing video or the colour lights. Pages are transparent and show it,
+/// so there is one video for all of them and it never restarts when a page
+/// opens or closes.
+class AppBackdrop extends StatelessWidget {
+  const AppBackdrop({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Stack(
+      children: [
+        Positioned.fill(child: ColoredBox(color: scheme.surface)),
+        const Positioned.fill(child: VideoBackdrop(active: true)),
+        child,
+      ],
+    );
+  }
+}
+
 /// Behind the whole main screen, what is playing:
 ///  - a video: the video itself, cropped to fill (no black bars on a phone
 ///    held upright), blurred and tinted with the app's background colour so
 ///    everything on top stays readable;
 ///  - any other song: colour lights that follow the music ([MusicAura]).
 ///
-/// Nothing moves while it cannot be seen: not in Ajustes, not under another
-/// page, not with the app in the background or minimised. With "Fondos
+/// Nothing moves while it cannot be seen: not under a full-screen page, not with the app in the background or minimised. With "Fondos
 /// animados" switched off the colours stay still and the video is not
 /// decoded; light mode leaves the plain background.
 class VideoBackdrop extends StatelessWidget {
   const VideoBackdrop({super.key, required this.active});
 
-  /// False on screens that should stay plain (Ajustes).
+  /// False to keep the plain background.
   final bool active;
 
   @override

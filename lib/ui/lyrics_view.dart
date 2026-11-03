@@ -8,6 +8,7 @@ import '../services/whisper_service.dart';
 import '../utils/lrc.dart';
 import 'karaoke_screen.dart';
 import 'lyrics_editor.dart';
+import 'widgets/lrclib_button.dart';
 
 class LyricsView extends StatefulWidget {
   const LyricsView({super.key, required this.song});
@@ -201,8 +202,8 @@ class _LyricsViewState extends State<LyricsView> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Importa un archivo .lrc (sincronizado) o .txt, o pégala tú. '
-              'Si al importar hay un .lrc con el mismo nombre que la canción, se añade solo.',
+              'Búscala en internet (se guarda y luego funciona sin conexión), '
+              'importa un archivo .lrc (sincronizado) o .txt, o pégala tú.',
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
@@ -214,6 +215,7 @@ class _LyricsViewState extends State<LyricsView> {
               runSpacing: 10,
               alignment: WrapAlignment.center,
               children: [
+                LrcLibButton(song: widget.song, onFound: _load),
                 FilledButton.tonalIcon(
                   onPressed: () => library.pickLyrics(widget.song),
                   icon: const Icon(Icons.file_open_rounded),

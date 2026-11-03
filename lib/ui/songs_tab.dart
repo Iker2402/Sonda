@@ -94,9 +94,12 @@ class _SongsTabState extends State<SongsTab> {
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
                 child: TextField(
                   controller: _search,
-                  onChanged: (v) => setState(() => _query = v),
+                  onChanged: (v) {
+                    library.loadLyricsIndex();
+                    setState(() => _query = v);
+                  },
                   decoration: InputDecoration(
-                    hintText: 'Buscar por título, artista o álbum',
+                    hintText: 'Buscar: título, artista, álbum, año o letra',
                     prefixIcon: const Icon(Icons.search_rounded),
                     suffixIcon: _query.isEmpty
                         ? null
@@ -205,7 +208,7 @@ class _SongsTabState extends State<SongsTab> {
                           onPressed: () =>
                               player.playSongs(songs, shuffle: true),
                           icon: const Icon(Icons.shuffle_rounded),
-                          label: const Text('Aleatorio'),
+                          label: const Text('Mezclar'),
                         ),
                       ),
                     ],

@@ -61,6 +61,18 @@
             </intent-filter>
         </receiver>
 
+        <!-- Home screen widget (what is playing + controls) -->
+        <receiver android:name=".SondaWidget"
+            android:label="Sonda"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/sonda_widget_info" />
+        </receiver>
+
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

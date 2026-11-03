@@ -7,6 +7,7 @@ import '../services/library_service.dart';
 import '../services/metadata_cleaner.dart';
 import 'frame_picker.dart';
 import 'lyrics_editor.dart';
+import 'widgets/lrclib_button.dart';
 import 'theme.dart';
 import 'widgets/cover_art.dart';
 
@@ -379,6 +380,14 @@ class _SongEditorState extends State<SongEditor> {
                       if (mounted) setState(() {});
                     },
                   ),
+                  if (song.lyricsFile == null)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: LrcLibButton(
+                        song: song,
+                        onFound: () => setState(() {}),
+                      ),
+                    ),
                   const SizedBox(height: 20),
                   _QualityCard(song: song),
                   const SizedBox(height: 16),

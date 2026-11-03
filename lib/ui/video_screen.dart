@@ -8,6 +8,7 @@ import '../models/song.dart';
 import '../services/video_backend.dart';
 import '../services/video_frames.dart';
 import 'theme.dart';
+import 'widgets/video_backdrop.dart';
 
 /// Opens the full-screen video player for a song that is a video file.
 ///
@@ -17,6 +18,7 @@ Future<void> openVideo(BuildContext context, Song song) async {
   if (!song.isVideo) return;
   await Navigator.of(context).push(
     MaterialPageRoute(
+      settings: fullScreenRoute,
       fullscreenDialog: true,
       builder: (_) => VideoScreen(song: song),
     ),

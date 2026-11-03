@@ -133,9 +133,18 @@ class _Mosaic extends StatelessWidget {
 }
 
 class GroupScreen extends StatelessWidget {
-  const GroupScreen({super.key, required this.group, required this.icon});
+  const GroupScreen({
+    super.key,
+    required this.group,
+    required this.icon,
+    this.keepOrder = false,
+  });
   final SongGroup group;
   final IconData icon;
+
+  /// Keep the group's own order (the automatic lists) instead of the
+  /// library's sort.
+  final bool keepOrder;
 
   @override
   Widget build(BuildContext context) {
@@ -143,9 +152,11 @@ class GroupScreen extends StatelessWidget {
       listenable: library,
       builder: (context, _) {
         // Follow edits and deletions while the screen is open.
-        final songs = library.sorted(
-          group.songs.map((s) => library.byId(s.id)).whereType<Song>().toList(),
-        );
+        final alive = group.songs
+            .map((s) => library.byId(s.id))
+            .whereType<Song>()
+            .toList();
+        final songs = keepOrder ? alive : library.sorted(alive);
         final theme = Theme.of(context);
         return Scaffold(
           appBar: AppBar(),
@@ -204,7 +215,7 @@ class GroupScreen extends StatelessWidget {
                                 ),
                                 const SizedBox(width: 8),
                                 IconButton.filledTonal(
-                                  tooltip: 'Aleatorio',
+                                  tooltip: 'Mezclar',
                                   onPressed: songs.isEmpty
                                       ? null
                                       : () => player.playSongs(

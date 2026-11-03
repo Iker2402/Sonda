@@ -62,7 +62,17 @@ ThemeData buildTheme(ColorScheme scheme) {
     useMaterial3: true,
     colorScheme: scheme,
     brightness: scheme.brightness,
-    scaffoldBackgroundColor: scheme.surface,
+    // Pages are see-through: the app's background (the playing video or
+    // the colour lights, see AppBackdrop) is painted once below them all.
+    scaffoldBackgroundColor: Colors.transparent,
+    // Slide and fade, so the page that leaves fades out instead of showing
+    // through the transparent one that arrives.
+    pageTransitionsTheme: PageTransitionsTheme(
+      builders: {
+        for (final p in TargetPlatform.values)
+          p: const FadeForwardsPageTransitionsBuilder(),
+      },
+    ),
     splashFactory: InkSparkle.splashFactory,
     visualDensity: VisualDensity.standard,
   );
@@ -84,7 +94,12 @@ ThemeData buildTheme(ColorScheme scheme) {
       ),
     ),
     appBarTheme: AppBarTheme(
-      backgroundColor: scheme.surface,
+      // Clear over the background; solid once the page scrolls under it.
+      backgroundColor: WidgetStateColor.resolveWith(
+        (states) => states.contains(WidgetState.scrolledUnder)
+            ? scheme.surfaceContainer.withValues(alpha: 0.94)
+            : Colors.transparent,
+      ),
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       centerTitle: false,

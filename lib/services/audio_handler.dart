@@ -49,6 +49,8 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     );
     settings.addListener(_applySettings);
     _applySettings();
+    // The boost reached the sound chain: the volume follows it.
+    sound.addListener(_applyVolumeNow);
     Power.instance.addListener(_wakeTicker);
     _initSession();
   }
@@ -159,14 +161,42 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     if (!settings.normalizeVolume) return 0;
     final l = s?.loudnessDb;
     if (l == null || l <= SpectrumData.silentDb + 1) return 0;
-    return (targetLoudnessDb - l).clamp(-15.0, 6.0);
+    return (targetLoudnessDb - l).clamp(-15.0, 12.0);
+  }
+
+  /// Linear volume [s] should play at, before any limit: master volume x
+  /// per-song volume x automatic levelling. Above 1 for quiet songs.
+  double _wantedLevel(Song? s) {
+    final norm = pow(10, normalizationDb(s) / 20).toDouble();
+    return settings.masterVolume * (s?.gain ?? 1.0) * norm;
+  }
+
+  /// What the player's volume cannot give (it stops at 100 %), in dB.
+  double _boostFor(Song? s) {
+    final w = _wantedLevel(s);
+    return w > 1 ? min(12.0, 20 * log(w) / ln10) : 0.0;
+  }
+
+  Song? _fadeFromSong;
+
+  /// Asks the sound chain for the boost the current song needs. During a
+  /// crossfade both songs go through it, so it takes the smaller one.
+  void _updateBoost() {
+    var db = _boostFor(currentSong.value);
+    final from = _fadeFromSong;
+    if (_fading && from != null) db = min(db, _boostFor(from));
+    sound.setBoostDb(db);
   }
 
   /// Effective player volume for a song:
   /// master volume x per-song volume x automatic levelling.
+  ///
+  /// Quiet songs ask for more than 100 %: the rest comes from the sound
+  /// chain's boost ([SoundService.appliedBoostDb]), so here the volume is
+  /// lowered by what the chain already adds.
   double _gainFor(Song? s) {
-    final norm = pow(10, normalizationDb(s) / 20).toDouble();
-    return (settings.masterVolume * (s?.gain ?? 1.0) * norm).clamp(0.0, 1.0);
+    final boost = pow(10, sound.appliedBoostDb / 20).toDouble();
+    return (_wantedLevel(s) / boost * _sleepFactor).clamp(0.0, 1.0);
   }
 
   void setNormalize(bool on) {
@@ -188,6 +218,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
   }
 
   void _applyVolumeNow() {
+    _updateBoost();
     if (_fading) return; // the fade timer applies the new gain on its next tick
     _player.setVolume(_gainFor(currentSong.value));
   }
@@ -330,8 +361,12 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
 
   // ------------------------------------------------------------- public API
 
-  /// Plays [songs] starting at [start]. If [shuffle] is set the order is mixed
-  /// (keeping the chosen song first). [loop] makes the queue start again
+  /// Plays [songs] starting at [start], in their order.
+  ///
+  /// With [shuffle] it is «Mezclar»: the songs change places (a new random
+  /// order every time, which is also the order shown in the queue) and the
+  /// first one of the new order starts. If [start] points at a song, that
+  /// one goes first and the rest are mixed. [loop] makes the queue start again
   /// when it ends (playlists), even if repetition was switched off.
   Future<void> playSongs(
     List<Song> songs, {
@@ -344,11 +379,18 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
       await setRepeatMode(AudioServiceRepeatMode.all);
     }
     _original = List.of(songs);
-    final wantShuffle = shuffle ?? shuffleOn;
-    if (wantShuffle) {
-      final first = shuffle == true && start == 0
-          ? songs[Random().nextInt(songs.length)]
-          : songs[start];
+    final wantShuffle = shuffle ?? false;
+    if (wantShuffle && start == 0) {
+      final mixed = List.of(songs)..shuffle();
+      // Mixing again should not start with the song that is already on.
+      final now = currentSong.value;
+      if (mixed.length > 1 && mixed.first.id == now?.id) {
+        mixed.add(mixed.removeAt(0));
+      }
+      _songs = mixed;
+      _index = 0;
+    } else if (wantShuffle) {
+      final first = songs[start.clamp(0, songs.length - 1)];
       final rest = List.of(songs)..remove(first);
       rest.shuffle();
       _songs = [first, ...rest];
@@ -416,33 +458,68 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
   );
 
   /// Sleep timer. [d] null cancels. [endOfSong] pauses when the current song ends.
+  ///
+  /// The music does not stop dead: over the last part of the time (a third
+  /// of it, from 10 s up to 5 minutes) the volume goes down little by
+  /// little, so falling asleep is not interrupted by a sudden silence.
   void setSleepTimer(Duration? d, {bool endOfSong = false}) {
     _sleepTimer?.cancel();
     _sleepTimer = null;
+    _sleepFadeTimer?.cancel();
+    _sleepFadeTimer = null;
     sleepAt = null;
     sleepAtEndOfSong = endOfSong;
+    if (_sleepFactor != 1) {
+      _sleepFactor = 1;
+      _applyVolumeNow();
+    }
     if (d != null) {
       sleepAt = DateTime.now().add(d);
       _sleepTimer = Timer(d, _sleepNow);
+      final ms = (d.inMilliseconds / 3).clamp(10000, 300000).round();
+      sleepFade = Duration(milliseconds: min(ms, d.inMilliseconds));
+      final startIn = d - sleepFade;
+      _sleepFadeTimer = Timer(startIn, _startSleepFade);
     }
     sleepTick.value++;
   }
 
+  /// How long the volume takes to go down before the timer stops it.
+  Duration sleepFade = Duration.zero;
+  Timer? _sleepFadeTimer;
+
+  /// Volume multiplier while the sleep timer fades out (1 = untouched).
+  double _sleepFactor = 1;
+
+  void _startSleepFade() {
+    _sleepFadeTimer?.cancel();
+    _sleepFadeTimer = Timer.periodic(const Duration(milliseconds: 500), (t) {
+      final end = sleepAt;
+      if (end == null) {
+        t.cancel();
+        return;
+      }
+      final left = end.difference(DateTime.now()).inMilliseconds;
+      final x = (left / max(1, sleepFade.inMilliseconds)).clamp(0.0, 1.0);
+      // Gentle at first, a smooth slope to silence at the end.
+      _sleepFactor = x * x * (3 - 2 * x);
+      _applyVolumeNow();
+    });
+  }
+
   Future<void> _sleepNow() async {
     _sleepTimer = null;
+    _sleepFadeTimer?.cancel();
+    _sleepFadeTimer = null;
     sleepAt = null;
     sleepAtEndOfSong = false;
     sleepTick.value++;
     _completeFadeNow();
-    // Gentle 8 second fade-out before pausing.
     final p = _player;
-    const steps = 40;
-    for (var s = steps; s >= 0; s--) {
-      if (!p.playing) break;
-      await p.setVolume(_gainFor(currentSong.value) * s / steps);
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-    }
+    _sleepFactor = 0;
+    await p.setVolume(0);
     await p.pause();
+    _sleepFactor = 1;
     await p.setVolume(_gainFor(currentSong.value));
   }
 
@@ -698,6 +775,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
       return;
     }
     _fadingFrom = from;
+    _fadeFromSong = fromSong;
     _active = toIdx;
     _index = i;
     _onTrackChanged(song);
@@ -723,9 +801,11 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     final from = _fadingFrom;
     _fadingFrom = null;
     _fading = false;
+    _fadeFromSong = null;
     if (from != null && from != _player) {
       from.stop();
     }
+    _updateBoost();
     _player.setVolume(_gainFor(currentSong.value));
     _scheduleCrossfade();
   }
@@ -749,6 +829,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
 
   void _onTrackChanged(Song song, {bool countPlay = true}) {
     currentSong.value = song;
+    _updateBoost();
     _wakeTicker();
     spectrum.value = _spectrumCache[song.id];
     _loadSpectrum(song);

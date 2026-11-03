@@ -111,6 +111,26 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // What is playing, for the home screen widget.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/widget")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "update") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                try {
+                    SondaWidget.save(
+                        applicationContext,
+                        call.argument<String>("title") ?: "",
+                        call.argument<String>("artist") ?: "",
+                        call.argument<Boolean>("playing") ?: false,
+                        call.argument<String>("cover")
+                    )
+                    result.success(null)
+                } catch (e: Exception) {
+                    result.error("widget", e.message, null)
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/media")
             .setMethodCallHandler { call, result ->
                 if (call.method == "frameAt") {

@@ -9,6 +9,24 @@ import 'package:sonda/ui/group_screen.dart';
 
 void main() {
   group('SoundService', () {
+    test(
+      'a quiet song is boosted before the limiter, with nothing else on',
+      () {
+        final g = SoundService.buildGraph(boostDb: 6)!;
+        final vol = g.indexOf('volume=6.00dB');
+        expect(vol, greaterThan(0));
+        expect(g.indexOf('alimiter'), greaterThan(vol));
+        expect(SoundService.buildGraph(boostDb: 0), isNull);
+        // With the equalizer the boost adds to its preamp.
+        final eq = SoundService.buildGraph(
+          eqGains: const [4, 0, 0, 0, 0],
+          preampDb: -2,
+          boostDb: 5,
+        )!;
+        expect(eq, contains('volume=3.00dB'));
+      },
+    );
+
     test('nothing on: no filter graph at all', () {
       expect(SoundService.buildGraph(), isNull);
       expect(SoundService.buildGraph(eqGains: [0, 0, 0, 0, 0]), isNull);

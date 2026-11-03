@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 
 import 'app_state.dart';
+import 'services/home_widget.dart';
 import 'services/audio_handler.dart';
 import 'services/backup_service.dart';
 import 'services/desktop_integration.dart';
@@ -92,6 +93,8 @@ Future<void> main(List<String> args) async {
   if (DownloadsWatcher.supported) {
     _whenVisible(Duration.zero, downloads.init);
   }
+  // Android: the home screen widget follows what is playing.
+  if (HomeWidgetSync.supported) HomeWidgetSync(player, library).start();
   if (DesktopIntegration.supported) {
     desktop = DesktopIntegration(player, settings);
     await desktop.init();

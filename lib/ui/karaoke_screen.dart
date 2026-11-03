@@ -11,11 +11,13 @@ import 'lyrics_editor.dart';
 import 'theme.dart';
 import 'widgets/cover_art.dart';
 import 'widgets/spectrum_bars.dart';
+import 'widgets/video_backdrop.dart';
 
 /// Full-screen lyrics: one big line at a time, the next ones waiting below.
 /// The screen stays on while it is open.
 Future<void> openKaraoke(BuildContext context) => Navigator.of(context).push(
   PageRouteBuilder(
+    settings: fullScreenRoute,
     fullscreenDialog: true,
     transitionDuration: const Duration(milliseconds: 350),
     pageBuilder: (_, a, _) =>
