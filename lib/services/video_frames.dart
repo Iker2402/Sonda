@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' as mk;
 
+import 'media_processing.dart';
 import 'mpv_tuning.dart';
 
 /// Grabs a handful of still frames (JPEG) spread over a video, to pick a
@@ -30,6 +31,46 @@ class VideoFrames {
     } catch (e) {
       debugPrint('video frames: $e');
       return const [];
+    }
+  }
+
+  /// Frames to pick a cover from, in two passes: first a quick look at
+  /// [candidates] frames spread over the video; then, around the best two,
+  /// exact frames a little before and after. The first look lands on
+  /// keyframes, which are often the first frame of a shot, still in the
+  /// cut or the fade, so the better moment of the same shot is usually
+  /// just next to it. [durationMs] is the length of the video (0 when
+  /// unknown: then only the first pass).
+  static Future<List<Uint8List>> coverCandidates(
+    String path,
+    int durationMs, {
+    int candidates = 16,
+  }) async {
+    final frames = await grab(path, count: candidates);
+    // The times of the frames are only known when none was skipped.
+    if (durationMs <= 0 || frames.length != candidates) return frames;
+    try {
+      final scores = await scoreVideoFrames(frames);
+      final order = List.generate(frames.length, (i) => i)
+        ..sort((a, b) => scores[b].compareTo(scores[a]));
+      final pool = [for (final i in order.take(3)) frames[i]];
+      final grabber = FrameGrabber(path);
+      try {
+        for (final i in order.take(2)) {
+          final t = (durationMs * (0.1 + 0.8 * (i + 0.5) / candidates)).round();
+          for (final d in const [-700, 0, 700]) {
+            final ms = (t + d).clamp(0, durationMs);
+            final shot = await grabber.at(Duration(milliseconds: ms));
+            if (shot != null) pool.add(shot);
+          }
+        }
+      } finally {
+        grabber.dispose();
+      }
+      return pool;
+    } catch (e) {
+      debugPrint('cover candidates: $e');
+      return frames;
     }
   }
 

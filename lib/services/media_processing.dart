@@ -9,8 +9,11 @@ import 'package:material_color_utilities/material_color_utilities.dart';
 import 'package:path/path.dart' as p;
 
 import 'cover_crop.dart';
+import 'frame_score.dart';
 import 'metadata_cleaner.dart';
 import 'mp4_tags.dart';
+
+export 'frame_score.dart' show videoFrameScore, frameFeatures;
 
 /// Heavy work (tag parsing, image decoding) runs in a background isolate so
 /// the UI never stutters while importing.
@@ -218,7 +221,8 @@ Future<({bool hasPicture, CoverResult? cover})> recutEmbeddedCover({
 
 /// Picks the best frame as the cover: each frame is first cut to its best
 /// square (without black bands, on the part with most to see, see
-/// [smartSquare]), then the most colourful and well exposed one wins.
+/// [smartSquare]), then the one that looks most like a cover wins (see
+/// [videoFrameScore]).
 Future<CoverResult?> coverFromVideoFrames({
   required List<Uint8List> frames,
   required String coversDir,
@@ -231,9 +235,7 @@ Future<CoverResult?> coverFromVideoFrames({
       final frame = img.decodeImage(bytes);
       if (frame == null) continue;
       final square = smartSquare(frame);
-      final score = videoFrameScore(
-        img.copyResize(square, width: 48, height: 48),
-      );
+      final score = videoFrameScore(square);
       if (score > bestScore) {
         bestScore = score;
         best = square;
@@ -244,41 +246,19 @@ Future<CoverResult?> coverFromVideoFrames({
   });
 }
 
-/// How good a (small) picture is as a cover: colourful (Hasler and
-/// Süsstrunk's colourfulness), neither too dark nor washed out, and with
-/// some contrast. Black frames, fades and plain text score near zero.
-double videoFrameScore(img.Image small) {
-  var n = 0;
-  double sRg = 0, sYb = 0, sRg2 = 0, sYb2 = 0, sL = 0, sL2 = 0;
-  for (final px in small) {
-    final r = px.r.toDouble(), g = px.g.toDouble(), b = px.b.toDouble();
-    final rg = r - g;
-    final yb = 0.5 * (r + g) - b;
-    final l = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-    sRg += rg;
-    sYb += yb;
-    sRg2 += rg * rg;
-    sYb2 += yb * yb;
-    sL += l;
-    sL2 += l * l;
-    n++;
-  }
-  if (n == 0) return 0;
-  final mRg = sRg / n, mYb = sYb / n;
-  final vRg = math.max(0.0, sRg2 / n - mRg * mRg);
-  final vYb = math.max(0.0, sYb2 / n - mYb * mYb);
-  final colourful =
-      math.sqrt(vRg + vYb) + 0.3 * math.sqrt(mRg * mRg + mYb * mYb);
-  final mL = sL / n;
-  final stdL = math.sqrt(math.max(0.0, sL2 / n - mL * mL));
-  double smooth(double a, double b, double x) {
-    final t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-    return t * t * (3 - 2 * t);
-  }
+/// The cover score of each frame, cut to its square first (-1 when the
+/// frame cannot be read): the first look over the whole video, to know
+/// where to look closer.
+Future<List<double>> scoreVideoFrames(List<Uint8List> frames) {
+  return Isolate.run(() {
+    return [for (final bytes in frames) _scoreFrame(bytes)];
+  });
+}
 
-  final exposure = smooth(0.06, 0.22, mL) * (1 - smooth(0.82, 0.97, mL));
-  final contrast = 0.5 + 0.5 * smooth(0.03, 0.12, stdL);
-  return colourful * exposure * contrast;
+double _scoreFrame(Uint8List bytes) {
+  final frame = img.decodeImage(bytes);
+  if (frame == null) return -1;
+  return videoFrameScore(smartSquare(frame));
 }
 
 Future<CoverResult?> _writeCoverImage(
