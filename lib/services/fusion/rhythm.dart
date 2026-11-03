@@ -196,102 +196,15 @@ Float64List _detrend(Float64List env, double rate) {
   final n = env.length;
   if (n < rate * 4) return (bpm: 120, first: 0, strength: 0);
 
-  // 1. Tempo: autocorrelation of the onsets, between 60 and 200 BPM. A
-  //    real beat repeats at 2, 3 and 4 times its period too (this tells
-  //    it from the gap between a kick and a hi-hat); a mild preference for
-  //    the speeds songs are usually counted at settles half or double.
-  final minLag = (rate * 60 / 200).floor();
-  final maxLag = (rate * 60 / 60).ceil();
-  final ac = Float64List(maxLag * 4 + 2);
-  for (var lag = 1; lag < ac.length && lag < n; lag++) {
-    var s = 0.0;
-    for (var i = lag; i < n; i++) {
-      s += env[i] * env[i - lag];
-    }
-    ac[lag] = s / (n - lag);
-  }
-  double acAt(double lag) {
-    final i = lag.floor();
-    if (i + 1 >= ac.length) return 0;
-    final t = lag - i;
-    return ac[i] * (1 - t) + ac[i + 1] * t;
-  }
-
-  var bestLag = minLag;
-  var bestScore = -1.0;
-  for (var lag = minLag; lag <= maxLag; lag++) {
-    final bpm = 60 * rate / lag;
-    final octaves = log(bpm / 120) / ln2;
-    final prior = exp(-0.5 * (octaves / 0.9) * (octaves / 0.9));
-    var comb = 0.0;
-    for (var k = 1; k <= 4; k++) {
-      comb += acAt(lag * k.toDouble());
-    }
-    final s = comb * prior;
-    if (s > bestScore) {
-      bestScore = s;
-      bestLag = lag;
-    }
-  }
-  var period = bestLag.toDouble();
-  if (bestLag > 1 && bestLag + 1 < ac.length) {
-    final a = ac[bestLag - 1], b = ac[bestLag], c = ac[bestLag + 1];
-    final d = a - 2 * b + c;
-    if (d < 0) period += (0.5 * (a - c) / d).clamp(-0.5, 0.5);
-  }
-
-  // 2. Beats: dynamic programming (Ellis 2007) — each beat is an onset,
-  //    and the gap to the previous beat stays close to the period.
-  // Onsets in units of their spread, as the method expects.
-  var sq = 0.0;
-  for (final v in env) {
-    sq += v * v;
-  }
-  final std = sqrt(sq / n);
-  final norm = Float64List(n);
-  for (var i = 0; i < n; i++) {
-    norm[i] = std > 0 ? env[i] / std : 0;
-  }
-  final score = Float64List(n);
-  final from = Int32List(n)..fillRange(0, n, -1);
-  final lo = max(1, (period * 0.5).round()), hi = (period * 2).round();
-  final penalty = Float64List(hi + 1);
-  for (var d = lo; d <= hi; d++) {
-    final r = log(d / period);
-    penalty[d] = 100 * r * r;
-  }
-  for (var i = 0; i < n; i++) {
-    var best = 0.0;
-    var arg = -1;
-    for (var j = max(0, i - hi); j <= i - lo; j++) {
-      final v = score[j] - penalty[i - j];
-      if (arg < 0 || v > best) {
-        best = v;
-        arg = j;
-      }
-    }
-    final link = arg >= 0 && best > 0;
-    score[i] = norm[i] + (link ? best : 0);
-    from[i] = link ? arg : -1;
-  }
-  // Best ending in the last period, then back to the start.
-  var end = n - 1;
-  for (var i = max(0, n - period.ceil() - 1); i < n; i++) {
-    if (score[i] > score[end]) end = i;
-  }
-  final beats = <int>[];
-  for (var i = end; i >= 0; i = from[i]) {
-    beats.add(i);
-    if (from[i] < 0) break;
-  }
-  final b = beats.reversed.toList();
+  final period = tempoPeriod(env, rate);
+  final b = trackBeats(env, period);
   if (b.length < 8) {
     return (bpm: 60 * rate / period, first: 0, strength: 0);
   }
 
-  // 3. A straight line through all the beats: the exact tempo and phase
-  //    for the whole song (beats the tracker missed or doubled are skipped
-  //    by numbering each one by its distance to the first).
+  // A straight line through all the beats: the exact tempo and phase for
+  // the whole song (beats the tracker missed or doubled are skipped by
+  // numbering each one by its distance to the first).
   var p = period, phase = b.first.toDouble();
   for (var iter = 0; iter < 3; iter++) {
     double sk = 0, st = 0, skk = 0, skt = 0;
@@ -346,6 +259,108 @@ Float64List _detrend(Float64List env, double rate) {
       ? ((on / all - expected) / (1 - expected)).clamp(0.0, 1.0)
       : 0.0;
   return (bpm: 60 / beatSec, first: first, strength: strength);
+}
+
+/// The beat period, in onset frames, of an onset envelope at [rate] frames
+/// a second (autocorrelation, between 60 and 200 BPM).
+double tempoPeriod(Float64List env, double rate) {
+  final n = env.length;
+  // Autocorrelation of the onsets. A real beat repeats at 2, 3 and 4
+  // times its period too (this tells it from the gap between a kick and a
+  // hi-hat); a mild preference for the speeds songs are usually counted at
+  // settles half or double.
+  final minLag = (rate * 60 / 200).floor();
+  final maxLag = (rate * 60 / 60).ceil();
+  final ac = Float64List(maxLag * 4 + 2);
+  for (var lag = 1; lag < ac.length && lag < n; lag++) {
+    var s = 0.0;
+    for (var i = lag; i < n; i++) {
+      s += env[i] * env[i - lag];
+    }
+    ac[lag] = s / (n - lag);
+  }
+  double acAt(double lag) {
+    final i = lag.floor();
+    if (i + 1 >= ac.length) return 0;
+    final t = lag - i;
+    return ac[i] * (1 - t) + ac[i + 1] * t;
+  }
+
+  var bestLag = minLag;
+  var bestScore = -1.0;
+  for (var lag = minLag; lag <= maxLag; lag++) {
+    final bpm = 60 * rate / lag;
+    final octaves = log(bpm / 120) / ln2;
+    final prior = exp(-0.5 * (octaves / 0.9) * (octaves / 0.9));
+    var comb = 0.0;
+    for (var k = 1; k <= 4; k++) {
+      comb += acAt(lag * k.toDouble());
+    }
+    final s = comb * prior;
+    if (s > bestScore) {
+      bestScore = s;
+      bestLag = lag;
+    }
+  }
+  var period = bestLag.toDouble();
+  if (bestLag > 1 && bestLag + 1 < ac.length) {
+    final a = ac[bestLag - 1], b = ac[bestLag], c = ac[bestLag + 1];
+    final d = a - 2 * b + c;
+    if (d < 0) period += (0.5 * (a - c) / d).clamp(-0.5, 0.5);
+  }
+  return period;
+}
+
+/// The beats (onset frame numbers) of an onset envelope whose beat lasts
+/// about [period] frames.
+List<int> trackBeats(Float64List env, double period) {
+  final n = env.length;
+  if (n == 0) return [];
+  // Dynamic programming (Ellis 2007): each beat is an onset, and the gap
+  // to the previous beat stays close to the period.
+  // Onsets in units of their spread, as the method expects.
+  var sq = 0.0;
+  for (final v in env) {
+    sq += v * v;
+  }
+  final std = sqrt(sq / n);
+  final norm = Float64List(n);
+  for (var i = 0; i < n; i++) {
+    norm[i] = std > 0 ? env[i] / std : 0;
+  }
+  final score = Float64List(n);
+  final from = Int32List(n)..fillRange(0, n, -1);
+  final lo = max(1, (period * 0.5).round()), hi = (period * 2).round();
+  final penalty = Float64List(hi + 1);
+  for (var d = lo; d <= hi; d++) {
+    final r = log(d / period);
+    penalty[d] = 100 * r * r;
+  }
+  for (var i = 0; i < n; i++) {
+    var best = 0.0;
+    var arg = -1;
+    for (var j = max(0, i - hi); j <= i - lo; j++) {
+      final v = score[j] - penalty[i - j];
+      if (arg < 0 || v > best) {
+        best = v;
+        arg = j;
+      }
+    }
+    final link = arg >= 0 && best > 0;
+    score[i] = norm[i] + (link ? best : 0);
+    from[i] = link ? arg : -1;
+  }
+  // Best ending in the last period, then back to the start.
+  var end = n - 1;
+  for (var i = max(0, n - period.ceil() - 1); i < n; i++) {
+    if (score[i] > score[end]) end = i;
+  }
+  final beats = <int>[];
+  for (var i = end; i >= 0; i = from[i]) {
+    beats.add(i);
+    if (from[i] < 0) break;
+  }
+  return beats.reversed.toList();
 }
 
 // -------------------------------------------------------------------- key
