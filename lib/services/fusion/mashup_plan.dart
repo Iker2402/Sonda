@@ -11,6 +11,9 @@ enum MashupLayer { vocals, vocals2, drums, harmony }
 
 enum SlotKind { intro, verse, chorus, bridge, finale, outro }
 
+/// About 1:30, 2:30 or 3:15.
+enum MashupLength { short, normal, long }
+
 /// Where a layer of a part comes from: song 0 or 1, from bar [bar] of it.
 class LayerSource {
   const LayerSource(this.song, this.bar);
@@ -242,7 +245,12 @@ double _fit(MashupMap x, int i, MashupMap y, int j, int n, int dx, int dy) {
 
 /// Plans a mashup of songs A ([a]) and B ([b]). Each [seed] gives another
 /// version: who starts, and which verses and choruses are used.
-MashupPlan planMashup(MashupMap a, MashupMap b, {int seed = 0}) {
+MashupPlan planMashup(
+  MashupMap a,
+  MashupMap b, {
+  int seed = 0,
+  MashupLength length = MashupLength.normal,
+}) {
   final maps = [a, b];
   final blocks = [_labelBlocks(a), _labelBlocks(b)];
   final variant = seed ~/ 2;
@@ -450,6 +458,24 @@ MashupPlan planMashup(MashupMap a, MashupMap b, {int seed = 0}) {
       impact: true,
     ),
   );
+  if (length == MashupLength.long) {
+    // Another verse of the first singer, now over the other song's music.
+    final v3 = take(first, verse);
+    final (f3, hs3, hy3) = bestHarm(first, v3, sungKinds);
+    slots.add(
+      MashupSlot(
+        kind: SlotKind.verse,
+        bars: 8,
+        fit: f3,
+        layers: {
+          MashupLayer.vocals: at(first, v3),
+          MashupLayer.harmony: at(hs3, hy3),
+          MashupLayer.drums: at(second, dsrc),
+        },
+        build: true,
+      ),
+    );
+  }
   // Bridge: the second song's music, half the drums, rising into the end.
   final br = take(second, {_Kind.inst, _Kind.intro, _Kind.outro});
   slots.add(
@@ -514,6 +540,10 @@ MashupPlan planMashup(MashupMap a, MashupMap b, {int seed = 0}) {
       fade: true,
     ),
   );
+  if (length == MashupLength.short) {
+    // Intro, a verse, a chorus, the final chorus and the ending.
+    slots.removeRange(3, 6);
+  }
   return MashupPlan(
     tempo: tempo,
     multB: m,

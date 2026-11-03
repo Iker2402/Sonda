@@ -5,9 +5,8 @@ import 'package:just_audio/just_audio.dart';
 
 import '../app_state.dart';
 import '../models/song.dart';
-import '../services/fusion/fusion_arrange.dart' hide Clip;
 import '../services/fusion/fusion_session.dart';
-import '../services/fusion/structure.dart' show SectionKind;
+import '../services/fusion/mashup_plan.dart';
 import '../services/separation_service.dart';
 import 'widgets/cover_art.dart';
 import 'widgets/entrance.dart';
@@ -18,11 +17,12 @@ Future<void> openFusion(BuildContext context, {Song? base}) => Navigator.push(
   MaterialPageRoute(builder: (_) => FusionScreen(base: base)),
 );
 
-/// "Fusión": a new song made of two. Both are split on the device (voice,
-/// music, drums) and their parts found (intro, verses, choruses…); the
-/// parts take turns, each at its own tempo, handed over the way a DJ would,
-/// with a mashup chorus when tempo and key allow it. It can be heard first
-/// and saved as a new song (the video follows whose part is playing).
+/// "Fusión": a studio mashup of two songs. Both are split on the device
+/// (voice, drums, bass and chords), brought to one tempo and to keys that
+/// go together, and rebuilt as a new song whose parts mix the layers of
+/// both (one's voice over the other's music and beat), dressed with
+/// effects. It can be heard first and saved as a new song (the video
+/// follows whose voice is singing).
 class FusionScreen extends StatefulWidget {
   const FusionScreen({super.key, this.base});
   final Song? base;
@@ -39,11 +39,10 @@ class _FusionScreenState extends State<FusionScreen> {
   Song? _a, _b;
   FusionTrack? _ta, _tb;
   String? _errorA, _errorB;
-  var _length = FusionLength.normal;
-  double _balance = 0.5;
+  var _length = MashupLength.normal;
   int _seed = 0;
 
-  Arrangement? _arr;
+  MashupPlan? _arr;
   String? _arrKey;
 
   AudioPlayer? _player;
@@ -81,6 +80,9 @@ class _FusionScreenState extends State<FusionScreen> {
   void _modelChanged() {
     if (!mounted) return;
     setState(() {});
+    for (final t in [_ta, _tb]) {
+      if (t != null) _session.useCurrentModel(t);
+    }
     if (!separation.ready) return;
     for (final t in [_ta, _tb]) {
       if (t != null && !t.ready) _split(t);
@@ -93,22 +95,18 @@ class _FusionScreenState extends State<FusionScreen> {
   }
 
   /// The plan for what is chosen (made again only when something changed).
-  Arrangement? get _plan {
+  MashupPlan? get _plan {
     final a = _ta, b = _tb;
     if (a == null || b == null || !a.ready || !b.ready) return null;
-    final key = '${a.song.id}|${b.song.id}|${_length.name}|$_balance|$_seed';
+    final key =
+        '${a.song.id}|${b.song.id}|${_length.name}|$_seed|'
+        '${a.stems!.voicePath}|${b.stems!.voicePath}';
     if (key != _arrKey) {
       _arrKey = key;
       try {
-        _arr = _session.arrange(
-          a,
-          b,
-          length: _length,
-          balance: _balance,
-          seed: _seed,
-        );
+        _arr = _session.plan(a, b, length: _length, seed: _seed);
       } catch (e) {
-        debugPrint('Fusion arrangement failed: $e');
+        debugPrint('Mashup plan failed: $e');
         _arr = null;
       }
     }
@@ -175,8 +173,10 @@ class _FusionScreenState extends State<FusionScreen> {
   void _another() {
     final now = _plan;
     _stopPreview();
-    String sig(Arrangement x) =>
-        [for (final b in x.blocks) '${b.song}${b.label}${b.move?.name}'].join();
+    String sig(MashupPlan x) => [
+      for (final s in x.slots)
+        '${s.kind.name}${s.layers.entries.map((e) => '${e.key.name}${e.value}').join()}',
+    ].join('|');
     final was = now == null ? null : sig(now);
     for (var i = 0; i < 8; i++) {
       _seed++;
@@ -414,12 +414,12 @@ class _FusionScreenState extends State<FusionScreen> {
                   Entrance(
                     index: 0,
                     child: Text(
-                      'Una canción nueva hecha con dos. Sonda encuentra las '
-                      'estrofas y los estribillos de cada una y los va '
-                      'alternando, cada parte a su ritmo, unidas como lo '
-                      'haría un DJ. Si encajan en tempo y tono, hay además '
-                      'un estribillo mashup: la música de una con la voz de '
-                      'la otra.',
+                      'Un mashup de estudio: Sonda separa la voz, la batería '
+                      'y la música de las dos canciones, las lleva al mismo '
+                      'tempo y a tonos que encajan, y monta una canción '
+                      'nueva cruzándolas: la voz de una sobre la música y '
+                      'la batería de la otra, con intro, subidas y un '
+                      'estribillo final con las dos voces.',
                       style: Theme.of(context).textTheme.bodyMedium
                           ?.copyWith(color: scheme.onSurfaceVariant),
                     ),
@@ -427,6 +427,10 @@ class _FusionScreenState extends State<FusionScreen> {
                   if (!separation.ready) ...[
                     const SizedBox(height: 14),
                     const _ModelCard(),
+                  ] else if (!separation.model.demucs &&
+                      SeparationService.models.any((m) => m.demucs)) ...[
+                    const SizedBox(height: 14),
+                    const _StudioHint(),
                   ],
                   const SizedBox(height: 18),
                   Entrance(
@@ -470,7 +474,7 @@ class _FusionScreenState extends State<FusionScreen> {
                         ? const SizedBox.shrink()
                         : _TimelineCard(
                             key: ValueKey(_arrKey),
-                            arr: arr,
+                            plan: arr,
                             songs: [_a!, _b!],
                             colors: [colorA, colorB],
                             position: _position,
@@ -481,15 +485,9 @@ class _FusionScreenState extends State<FusionScreen> {
                     const SizedBox(height: 14),
                     _Controls(
                       length: _length,
-                      balance: _balance,
-                      titles: [_a!.title, _b!.title],
                       onLength: (v) {
                         _stopPreview();
                         setState(() => _length = v);
-                      },
-                      onBalance: (v) {
-                        _stopPreview();
-                        setState(() => _balance = v);
                       },
                       onAnother: _another,
                     ),
@@ -615,12 +613,11 @@ class _Slot extends StatelessWidget {
         detail = 'Esperando su turno…';
         busy = true;
       } else if (t.ready) {
-        final map = t.map!;
-        final choruses = map.of(SectionKind.chorus).length;
+        final map = t.mashup!;
+        final sung = map.sung.where((v) => v).length;
         detail =
-            '${t.rhythm.bpm.round()} BPM · ${t.rhythm.keyName} · '
-            '${map.sections.length} partes'
-            '${choruses > 0 ? ', $choruses estribillo${choruses == 1 ? '' : 's'}' : ''}';
+            '${map.bpm.round()} BPM · ${map.keyName} · ${map.barCount} '
+            'compases${sung < 8 ? ' · instrumental' : ''}';
       } else {
         detail = '${t.rhythm.bpm.round()} BPM · ${t.rhythm.keyName}';
       }
@@ -807,30 +804,45 @@ String _clock(double sec) {
   return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
 }
 
-IconData _moveIcon(Move m) => switch (m) {
-  Move.cut => Icons.content_cut_rounded,
-  Move.blend => Icons.join_inner_rounded,
-  Move.echo => Icons.graphic_eq_rounded,
-  Move.riser => Icons.trending_up_rounded,
-  Move.stop => Icons.pause_circle_outline_rounded,
-  Move.acapella => Icons.mic_rounded,
-  Move.drumsVoice => Icons.album_rounded,
-};
+/// The effect that dresses a part, for its chip.
+(String, IconData)? _effect(MashupSlot s) {
+  if (s.answer) return ('Dúo', Icons.forum_rounded);
+  if (s.riser) return ('Subida', Icons.trending_up_rounded);
+  if (s.introSweep) return ('Filtro', Icons.graphic_eq_rounded);
+  if (s.fade) return ('Eco final', Icons.blur_on_rounded);
+  if (s.build) return ('Parón', Icons.pause_circle_outline_rounded);
+  if (s.impact) return ('Golpe', Icons.bolt_rounded);
+  return null;
+}
 
-/// The result, part by part: a bar with every part in its song's colour
-/// (tap to listen from there), and the list of parts with how each comes
-/// in.
+/// Colours of a part: the singer's (or the music's) and, when it mixes
+/// both songs, the other's too.
+List<Color> _slotColors(MashupSlot s, List<Color> colors) {
+  final main = s.voice == 2 ? 0 : (s.voice >= 0 ? s.voice : s.music);
+  final mixed = s.voice == 2 || s.layers.values.any((l) => l.song != main);
+  return mixed ? [colors[main], colors[1 - main]] : [colors[main]];
+}
+
+BoxDecoration _slotPaint(List<Color> c, BorderRadius r) => BoxDecoration(
+  borderRadius: r,
+  color: c.length == 1 ? c.first : null,
+  gradient: c.length > 1 ? LinearGradient(colors: c) : null,
+);
+
+/// The result, part by part: a bar with every part in its songs' colours
+/// (tap to listen from there), and the list of parts with whose voice,
+/// music and drums each has.
 class _TimelineCard extends StatelessWidget {
   const _TimelineCard({
     super.key,
-    required this.arr,
+    required this.plan,
     required this.songs,
     required this.colors,
     required this.position,
     required this.onSeek,
   });
 
-  final Arrangement arr;
+  final MashupPlan plan;
   final List<Song> songs;
   final List<Color> colors;
   final double? position;
@@ -840,14 +852,16 @@ class _TimelineCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final total = arr.duration;
+    final total = plan.duration;
+    final starts = plan.starts;
     final now = position;
     int? playing;
     if (now != null) {
-      for (var i = 0; i < arr.blocks.length; i++) {
-        if (now >= arr.blocks[i].start - 0.05) playing = i;
+      for (var i = 0; i < starts.length; i++) {
+        if (now >= starts[i] - 0.05) playing = i;
       }
     }
+    final titles = [for (final s in songs) s.title];
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
       decoration: BoxDecoration(
@@ -861,15 +875,20 @@ class _TimelineCard extends StatelessWidget {
             children: [
               Icon(Icons.auto_awesome_rounded, color: scheme.primary, size: 20),
               const SizedBox(width: 8),
-              Text(
-                'Tu fusión · ${_clock(total)}',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w800,
+              Expanded(
+                child: Text(
+                  'Tu mashup · ${_clock(total)}',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
-              const Spacer(),
-              if (arr.hasMashup)
-                Container(
+              Tooltip(
+                message: plan.shift.any((v) => v != 0)
+                    ? 'Las dos al mismo tempo y con el tono ajustado para que '
+                          'encajen'
+                    : 'Las dos al mismo tempo',
+                child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 4,
@@ -878,15 +897,16 @@ class _TimelineCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                     gradient: LinearGradient(colors: colors),
                   ),
-                  child: const Text(
-                    'Con mashup',
-                    style: TextStyle(
+                  child: Text(
+                    '${plan.tempo.round()} BPM',
+                    style: const TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w800,
                       fontSize: 12,
                     ),
                   ),
                 ),
+              ),
             ],
           ),
           const SizedBox(height: 12),
@@ -901,27 +921,18 @@ class _TimelineCard extends StatelessWidget {
                   height: 34,
                   child: Stack(
                     children: [
-                      for (final b in arr.blocks)
+                      for (var i = 0; i < plan.slots.length; i++)
                         Positioned(
-                          left: b.start / total * w,
-                          width: ((b.end - b.start) / total * w - 2).clamp(
-                            1.0,
-                            w,
-                          ),
+                          left: starts[i] / total * w,
+                          width:
+                              (plan.slots[i].bars * plan.barSec / total * w - 2)
+                                  .clamp(1.0, w),
                           top: 0,
                           bottom: 0,
                           child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(6),
-                              color: b.mashup ? null : colors[b.song],
-                              gradient: b.mashup
-                                  ? LinearGradient(
-                                      colors: [
-                                        colors[b.song],
-                                        colors[1 - b.song],
-                                      ],
-                                    )
-                                  : null,
+                            decoration: _slotPaint(
+                              _slotColors(plan.slots[i], colors),
+                              BorderRadius.circular(6),
                             ),
                           ),
                         ),
@@ -945,13 +956,14 @@ class _TimelineCard extends StatelessWidget {
             },
           ),
           const SizedBox(height: 8),
-          for (var i = 0; i < arr.blocks.length; i++)
-            _BlockRow(
-              block: arr.blocks[i],
-              songs: songs,
+          for (var i = 0; i < plan.slots.length; i++)
+            _SlotRow(
+              slot: plan.slots[i],
+              start: starts[i],
+              titles: titles,
               colors: colors,
               playing: playing == i,
-              onTap: () => onSeek(arr.blocks[i].start),
+              onTap: () => onSeek(starts[i]),
             ),
         ],
       ),
@@ -959,17 +971,19 @@ class _TimelineCard extends StatelessWidget {
   }
 }
 
-class _BlockRow extends StatelessWidget {
-  const _BlockRow({
-    required this.block,
-    required this.songs,
+class _SlotRow extends StatelessWidget {
+  const _SlotRow({
+    required this.slot,
+    required this.start,
+    required this.titles,
     required this.colors,
     required this.playing,
     required this.onTap,
   });
 
-  final FusionBlock block;
-  final List<Song> songs;
+  final MashupSlot slot;
+  final double start;
+  final List<String> titles;
   final List<Color> colors;
   final bool playing;
   final VoidCallback onTap;
@@ -978,97 +992,155 @@ class _BlockRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final b = block;
-    final who = b.mashup
-        ? 'música de ${songs[b.song].title} + voz de ${songs[1 - b.song].title}'
-        : songs[b.song].title;
+    final fx = _effect(slot);
     return InkWell(
       borderRadius: BorderRadius.circular(10),
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
               width: 40,
               child: Text(
-                _clock(b.start),
+                _clock(start),
                 style: theme.textTheme.labelMedium?.copyWith(
                   color: scheme.onSurfaceVariant,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ),
-            Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: b.mashup ? null : colors[b.song],
-                gradient: b.mashup
-                    ? LinearGradient(
-                        colors: [colors[b.song], colors[1 - b.song]],
-                      )
-                    : null,
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Container(
+                width: 10,
+                height: 10,
+                decoration: _slotPaint(
+                  _slotColors(slot, colors),
+                  BorderRadius.circular(5),
+                ),
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: Text.rich(
-                TextSpan(
+              child: Tooltip(
+                message: slotLayers(slot, titles),
+                waitDuration: const Duration(milliseconds: 600),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    TextSpan(
-                      text: b.label,
-                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    Text(
+                      slotName(slot.kind),
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: playing ? scheme.primary : null,
+                      ),
                     ),
-                    TextSpan(
-                      text: ' · $who',
-                      style: TextStyle(color: scheme.onSurfaceVariant),
+                    const SizedBox(height: 5),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 5,
+                      children: [
+                        if (slot.voice == 2)
+                          _LayerChip(
+                            label: 'Voces',
+                            songs: const [0, 1],
+                            colors: colors,
+                          )
+                        else if (slot.voice >= 0)
+                          _LayerChip(
+                            label: 'Voz',
+                            songs: [slot.voice],
+                            colors: colors,
+                          ),
+                        _LayerChip(
+                          label: 'Música',
+                          songs: [slot.music],
+                          colors: colors,
+                        ),
+                        _LayerChip(
+                          label: 'Batería',
+                          songs: [slot.drums],
+                          colors: colors,
+                        ),
+                        if (fx != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(10),
+                              color: scheme.secondaryContainer,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  fx.$2,
+                                  size: 13,
+                                  color: scheme.onSecondaryContainer,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  fx.$1,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: scheme.onSecondaryContainer,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
                     ),
                   ],
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: playing ? scheme.primary : null,
-                ),
               ),
             ),
-            if (b.move != null) ...[
-              const SizedBox(width: 6),
-              Tooltip(
-                message: 'Entra con: ${moveName(b.move!).toLowerCase()}',
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(10),
-                    color: scheme.secondaryContainer,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        _moveIcon(b.move!),
-                        size: 13,
-                        color: scheme.onSecondaryContainer,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        moveName(b.move!),
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: scheme.onSecondaryContainer,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One layer of a part (voice, music or drums), tinted with the colour of
+/// the song it comes from and numbered like the song cards, so it reads
+/// without colour too.
+class _LayerChip extends StatelessWidget {
+  const _LayerChip({
+    required this.label,
+    required this.songs,
+    required this.colors,
+  });
+
+  final String label;
+  final List<int> songs;
+  final List<Color> colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tint = [for (final s in songs) colors[s]];
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        gradient: LinearGradient(
+          colors: [
+            for (final c in tint.length == 1 ? [tint[0], tint[0]] : tint)
+              c.withValues(alpha: 0.22),
+          ],
+        ),
+        border: Border.all(color: tint.first.withValues(alpha: 0.55)),
+      ),
+      child: Text(
+        '$label ${songs.map((s) => s + 1).join('+')}',
+        style: theme.textTheme.labelSmall?.copyWith(
+          fontWeight: FontWeight.w700,
+          color: theme.colorScheme.onSurface,
         ),
       ),
     );
@@ -1078,30 +1150,20 @@ class _BlockRow extends StatelessWidget {
 class _Controls extends StatelessWidget {
   const _Controls({
     required this.length,
-    required this.balance,
-    required this.titles,
     required this.onLength,
-    required this.onBalance,
     required this.onAnother,
   });
-  final FusionLength length;
-  final double balance;
-  final List<String> titles;
-  final ValueChanged<FusionLength> onLength;
-  final ValueChanged<double> onBalance;
+  final MashupLength length;
+  final ValueChanged<MashupLength> onLength;
   final VoidCallback onAnother;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final small = theme.textTheme.labelMedium?.copyWith(
-      color: scheme.onSurfaceVariant,
-    );
     final title = theme.textTheme.titleSmall?.copyWith(
       fontWeight: FontWeight.w700,
     );
-    String short(String t) => t.length > 14 ? '${t.substring(0, 13)}…' : t;
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       decoration: BoxDecoration(
@@ -1115,14 +1177,14 @@ class _Controls extends StatelessWidget {
           const SizedBox(height: 8),
           SizedBox(
             width: double.infinity,
-            child: SegmentedButton<FusionLength>(
+            child: SegmentedButton<MashupLength>(
               segments: const [
-                ButtonSegment(value: FusionLength.short, label: Text('Corta')),
+                ButtonSegment(value: MashupLength.short, label: Text('Corta')),
                 ButtonSegment(
-                  value: FusionLength.normal,
+                  value: MashupLength.normal,
                   label: Text('Normal'),
                 ),
-                ButtonSegment(value: FusionLength.long, label: Text('Larga')),
+                ButtonSegment(value: MashupLength.long, label: Text('Larga')),
               ],
               selected: {length},
               showSelectedIcon: false,
@@ -1130,23 +1192,6 @@ class _Controls extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          Text('Reparto', style: title),
-          Row(
-            children: [
-              Text('Más ${short(titles[0])}', style: small),
-              Expanded(
-                child: Slider(
-                  value: balance,
-                  min: 0.2,
-                  max: 0.8,
-                  divisions: 6,
-                  onChanged: onBalance,
-                ),
-              ),
-              Text('Más ${short(titles[1])}', style: small),
-            ],
-          ),
-          const SizedBox(height: 4),
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
@@ -1390,6 +1435,46 @@ class _SongPickerState extends State<_SongPicker> {
 
 /// Shown until the voice/music separator is ready: why it is needed, which
 /// one, and the button to download it (once).
+/// The quick separator is in use where the studio one could run: it
+/// offers the change (the studio one is what makes the mashup clean).
+class _StudioHint extends StatelessWidget {
+  const _StudioHint();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final studio = SeparationService.models.firstWhere((m) => m.demucs);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
+        border: Border.all(color: scheme.primary.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.tune_rounded, color: scheme.primary),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Con el separador ${studio.label} (${studio.sizeMb} MB) la voz, '
+              'la batería y la música salen mucho más limpias y el mashup '
+              'suena de estudio.',
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.tonal(
+            onPressed: () => settings.separationModel = studio.id,
+            child: const Text('Usarlo'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ModelCard extends StatelessWidget {
   const _ModelCard();
 

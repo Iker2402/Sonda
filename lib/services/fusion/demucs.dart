@@ -6,30 +6,27 @@ import 'dart:typed_data';
 import '../spectrum.dart' show fft;
 import 'fusion_engine.dart' show StereoPcm;
 import 'ort.dart';
-
-/// The four parts Demucs gives, in its order, and the file each goes to.
-const demucsStems = ['drums', 'bass', 'other', 'vocals'];
-const demucsFiles = {
-  'drums': 'bateria.raw',
-  'bass': 'bajo.raw',
-  'other': 'resto.raw',
-  'vocals': 'voz.raw',
-};
+import 'stem_stats.dart';
 
 /// Demucs v4 (HT-Demucs, MIT licence) splits a song into drums, bass,
 /// vocals and everything else, far cleaner than Spleeter. The model file is
 /// the export with the spectrogram outside the network (input 1: the
 /// waveform, input 2: its spectrogram; output 1: the spectral branch,
 /// output 2: the waveform branch): the transforms are done here, which
-/// keeps the model at 170 MB and its memory near 1 GB.
+/// keeps the model at 170 MB.
 ///
-/// Reads 16-bit stereo PCM at 44.1 kHz and writes the four parts in the same
-/// format, as they are finished, so a long song never sits whole in memory
-/// as floats. Runs in its own isolate. False if [cancelMark] appeared.
-Future<bool> separateDemucs({
+/// Reads the song (16-bit stereo raw at [rate], or WAV) and writes, as
+/// they are finished, the voice to [voicePath], the rest (drums, bass and
+/// chords) to [musicPath] and the drums alone to [drumsPath], 16-bit
+/// stereo at 44.1 kHz: the same parts as the other separators, plus the
+/// drums. Runs in its own isolate. Null if [cancelMark] appeared.
+Future<StemStats?> separateDemucs({
   required String modelPath,
   required String pcmPath,
-  required String outDir,
+  required int rate,
+  required String voicePath,
+  required String musicPath,
+  required String drumsPath,
   String? cancelMark,
   int threads = 4,
   void Function(double done)? onProgress,
@@ -39,36 +36,41 @@ Future<bool> separateDemucs({
     if (m is double) onProgress?.call(m);
   });
   try {
-    return await _inIsolate(
+    final j = await _inIsolate(
       modelPath,
       pcmPath,
-      outDir,
+      rate,
+      [voicePath, musicPath, drumsPath],
       cancelMark,
       threads,
       port.sendPort,
     );
+    return j == null ? null : StemStats.fromJson(j);
   } finally {
     await sub.cancel();
     port.close();
   }
 }
 
-Future<bool> _inIsolate(
+Future<Map<String, dynamic>?> _inIsolate(
   String model,
   String pcm,
-  String out,
+  int rate,
+  List<String> outs,
   String? cancel,
   int threads,
   SendPort progress,
 ) => Isolate.run(
   () => separateDemucsNow(
     modelPath: model,
-    pcm: StereoPcm.read(pcm, demucsRate),
-    outDir: out,
+    pcm: StereoPcm.read(pcm, rate),
+    voicePath: outs[0],
+    musicPath: outs[1],
+    drumsPath: outs[2],
     cancelMark: cancel,
     threads: threads,
     onProgress: progress.send,
-  ),
+  )?.toJson(),
 );
 
 const demucsRate = 44100;
@@ -79,23 +81,25 @@ final _frames = (_seg / _hop).ceil(); // 336
 const _overlap = 0.25;
 
 /// [separateDemucs] in the calling isolate.
-bool separateDemucsNow({
+StemStats? separateDemucsNow({
   required String modelPath,
   required StereoPcm pcm,
-  required String outDir,
+  required String voicePath,
+  required String musicPath,
+  required String drumsPath,
   String? cancelMark,
   int threads = 4,
   void Function(double done)? onProgress,
 }) {
+  if (pcm.rate != demucsRate) pcm = resampleStereo(pcm, demucsRate);
   final model = OrtModel.load(modelPath, threads: threads);
+  final paths = [voicePath, musicPath, drumsPath];
   final outs = <RandomAccessFile>[];
   var ok = false;
   try {
-    Directory(outDir).createSync(recursive: true);
-    for (final s in demucsStems) {
-      outs.add(
-        File('$outDir/${demucsFiles[s]}').openSync(mode: FileMode.write),
-      );
+    for (final path in paths) {
+      File(path).parent.createSync(recursive: true);
+      outs.add(File(path).openSync(mode: FileMode.write));
     }
     final n = pcm.frames;
     final d = pcm.data;
@@ -122,8 +126,13 @@ bool separateDemucsNow({
     var havePend = false;
     final x = Float32List(2 * _seg);
     final chunks = n <= _seg ? 1 : ((n - _seg) / stride).ceil() + 1;
+    // Statistics, as the other separators give them.
+    final step = (stemStepSec * demucsRate).round();
+    final levels = Float32List(n ~/ step + 2);
+    var stepIdx = 0, stepFill = 0;
+    var stepAcc = 0.0, musicEnergy = 0.0;
     for (var c = 0; c < chunks; c++) {
-      if (cancelMark != null && File(cancelMark).existsSync()) return false;
+      if (cancelMark != null && File(cancelMark).existsSync()) return null;
       final off = c * stride;
       final len = min(_seg, n - off);
       x.fillRange(0, x.length, 0);
@@ -131,23 +140,21 @@ bool separateDemucsNow({
         x[i] = ((d[2 * (off + i)] / 32768) - mean) / std;
         x[_seg + i] = ((d[2 * (off + i) + 1] / 32768) - mean) / std;
       }
-      final y = _segment(model, x); // [4][2][_seg]
+      final y = _segment(model, x); // [4][2][_seg]: drums, bass, other, vocals
       final last = c == chunks - 1;
       // Final samples: from off to off + stride (or to the end).
       final upto = last ? len : min(stride, len);
+      final parts = List.generate(4, (_) => Float64List(2 * upto));
       for (var s = 0; s < 4; s++) {
-        final buf = Int16List(2 * upto);
         for (var i = 0; i < upto; i++) {
           for (var ch = 0; ch < 2; ch++) {
             var v = y[s][ch][i];
             if (havePend && i < keep) {
               v = (pend[s][ch * keep + i] + v * w[i]) / (w[i + stride] + w[i]);
             }
-            buf[2 * i + ch] = ((v * std + mean).clamp(-1.0, 1.0) * 32767)
-                .round();
+            parts[s][2 * i + ch] = v * std + mean / 4;
           }
         }
-        outs[s].writeFromSync(buf.buffer.asUint8List());
         if (!last) {
           for (var ch = 0; ch < 2; ch++) {
             for (var i = 0; i < keep; i++) {
@@ -158,24 +165,99 @@ bool separateDemucsNow({
           }
         }
       }
+      final voice = Int16List(2 * upto), music = Int16List(2 * upto);
+      final drums = Int16List(2 * upto);
+      for (var i = 0; i < 2 * upto; i++) {
+        final v = parts[3][i], dr = parts[0][i];
+        final m = dr + parts[1][i] + parts[2][i];
+        voice[i] = _s16(v);
+        music[i] = _s16(m);
+        drums[i] = _s16(dr);
+        musicEnergy += m * m / 2;
+      }
+      for (var i = 0; i < upto; i++) {
+        final mono = (parts[3][2 * i] + parts[3][2 * i + 1]) * 0.5;
+        stepAcc += mono * mono;
+        if (++stepFill == step) {
+          levels[stepIdx++] = sqrt(stepAcc / step);
+          stepAcc = 0;
+          stepFill = 0;
+        }
+      }
+      outs[0].writeFromSync(voice.buffer.asUint8List());
+      outs[1].writeFromSync(music.buffer.asUint8List());
+      outs[2].writeFromSync(drums.buffer.asUint8List());
       havePend = true;
       onProgress?.call((c + 1) / chunks);
     }
+    if (stepFill > 0 && stepIdx < levels.length) {
+      levels[stepIdx++] = sqrt(stepAcc / stepFill);
+    }
+    final used = Float32List.fromList(levels.sublist(0, stepIdx));
+    final sorted = Float32List.fromList(used)..sort();
+    final p90 = sorted.isEmpty
+        ? 0.0
+        : sorted[(sorted.length * 0.9).floor().clamp(0, sorted.length - 1)];
     ok = true;
-    return true;
+    return StemStats(
+      frames: n,
+      voiceLevel: used,
+      voiceDb: sorted.isEmpty ? -90 : 20 * log(p90 + 1e-9) / ln10,
+      musicDb: 10 * log(musicEnergy / max(1, n) + 1e-12) / ln10,
+    );
   } finally {
     model.close();
     for (final f in outs) {
       f.closeSync();
     }
     if (!ok) {
-      for (final s in demucsStems) {
+      for (final path in paths) {
         try {
-          File('$outDir/${demucsFiles[s]}').deleteSync();
+          File(path).deleteSync();
         } catch (_) {}
       }
     }
   }
+}
+
+int _s16(double v) => (v.clamp(-1.0, 1.0) * 32767).round();
+
+/// [p] at [rate] (windowed sinc, 32 taps, cut just under the lower
+/// Nyquist).
+StereoPcm resampleStereo(StereoPcm p, int rate) {
+  final from = p.rate;
+  if (from == rate) return p;
+  final n = p.frames;
+  final out = (n * rate / from).floor();
+  final data = Int16List(out * 2);
+  final ratio = from / rate;
+  final cutoff = 0.95 * min(1.0, rate / from); // of the input's Nyquist
+  const half = 16;
+  final reach = (half / cutoff).ceil();
+  final src = p.data;
+  for (var j = 0; j < out; j++) {
+    final pos = j * ratio;
+    final c = pos.floor();
+    var l = 0.0, r = 0.0, wsum = 0.0;
+    for (var k = c - reach + 1; k <= c + reach; k++) {
+      if (k < 0 || k >= n) continue;
+      final t = (pos - k) * cutoff;
+      if (t.abs() >= half) continue;
+      final sinc = t == 0 ? 1.0 : sin(pi * t) / (pi * t);
+      final win = 0.5 + 0.5 * cos(pi * t / half);
+      final wk = sinc * win;
+      l += src[2 * k] * wk;
+      r += src[2 * k + 1] * wk;
+      wsum += wk;
+    }
+    if (wsum != 0) {
+      l /= wsum;
+      r /= wsum;
+    }
+    data[2 * j] = l.round().clamp(-32768, 32767);
+    data[2 * j + 1] = r.round().clamp(-32768, 32767);
+  }
+  return StereoPcm(data, rate);
 }
 
 // ----------------------------------------------------------- one segment

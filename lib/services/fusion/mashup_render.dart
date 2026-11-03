@@ -37,24 +37,43 @@ Future<bool> renderMashup({
     if (m is double) onProgress?.call(m);
   });
   try {
-    final send = port.sendPort;
-    final lib = dspLibPath;
-    return await Isolate.run(() {
-      dspLibPath = lib;
-      return renderMashupNow(
-        songs: songs,
-        plan: plan,
-        outPath: outPath,
-        cancelMark: cancelMark,
-        busDir: busDir,
-        onProgress: send.send,
-      );
-    });
+    return await _renderInIsolate(
+      songs,
+      plan,
+      outPath,
+      cancelMark,
+      busDir,
+      port.sendPort,
+      dspLibPath,
+    );
   } finally {
     await sub.cancel();
     port.close();
   }
 }
+
+// In a function of its own: a closure takes every variable of the function
+// it is written in, and [renderMashup]'s callback (the UI's) cannot go to
+// another isolate.
+Future<bool> _renderInIsolate(
+  List<MashupSource> songs,
+  MashupPlan plan,
+  String outPath,
+  String? cancelMark,
+  String? busDir,
+  SendPort send,
+  String? lib,
+) => Isolate.run(() {
+  dspLibPath = lib;
+  return renderMashupNow(
+    songs: songs,
+    plan: plan,
+    outPath: outPath,
+    cancelMark: cancelMark,
+    busDir: busDir,
+    onProgress: send.send,
+  );
+});
 
 const _sr = fxRate;
 const _pre = 0.08, _post = 0.25; // seconds read around each part

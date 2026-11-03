@@ -12,7 +12,6 @@ import 'package:image/image.dart' as img;
 import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
 import 'package:sonda/services/fusion/fusion_engine.dart';
-import 'package:sonda/services/fusion/fusion_arrange.dart';
 import 'package:sonda/services/fusion/fusion_render.dart';
 import 'package:sonda/services/sound_service.dart';
 import 'package:sonda/services/video_frames.dart';

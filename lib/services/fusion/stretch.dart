@@ -42,6 +42,13 @@ _StretchD _open() {
     lib = DynamicLibrary.open('$dir${Platform.pathSeparator}sonda_dsp.dll');
   } else if (Platform.isMacOS || Platform.isIOS) {
     lib = DynamicLibrary.process();
+  } else if (Platform.isLinux) {
+    // Next to the app's other libraries (the bundle's lib folder).
+    final dir = File(Platform.resolvedExecutable).parent.path;
+    final bundled = File('$dir/lib/libsonda_dsp.so');
+    lib = DynamicLibrary.open(
+      bundled.existsSync() ? bundled.path : 'libsonda_dsp.so',
+    );
   } else {
     lib = DynamicLibrary.open('libsonda_dsp.so');
   }

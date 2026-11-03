@@ -3,7 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import '../spectrum.dart' show fft;
-import 'rhythm.dart' show keyFromChroma, trackBeats;
+import 'rhythm.dart' show RhythmInfo, keyFromChroma, trackBeats;
 
 /// What the studio mashup needs to know about one song, measured on its
 /// separated parts: where every bar starts (on the drums, so live
@@ -54,6 +54,8 @@ class MashupMap {
 
   int get tonic => key % 12;
   bool get major => key < 12;
+  String get keyName =>
+      '${RhythmInfo.noteNames[tonic]} ${major ? 'mayor' : 'menor'}';
 
   Map<String, dynamic> toJson() => {
     'bars': [for (final b in bars) double.parse(b.toStringAsFixed(4))],

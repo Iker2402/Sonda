@@ -8,7 +8,14 @@ import 'package:ffi/ffi.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
-import 'fusion_arrange.dart';
+/// A stretch of the result showing song [song]'s picture, from [srcStart]
+/// seconds of its video.
+class VisualCut {
+  const VisualCut(this.song, this.outStart, this.outEnd, this.srcStart);
+  final int song;
+  final double outStart, outEnd, srcStart;
+  double get length => outEnd - outStart;
+}
 
 /// The picture of one song in the fusion: its video, or else its cover (a
 /// still), or nothing.

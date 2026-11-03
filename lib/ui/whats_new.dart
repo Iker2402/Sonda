@@ -6,6 +6,14 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.15.0': [
+    'La Fusión ahora es un mashup de estudio. Sonda separa cada canción en voz, batería, bajo y resto con un separador mucho mejor, las lleva al mismo tempo (sin que la voz cambie de tono) y a tonos que encajan, y monta una canción nueva cruzándolas: la voz de una sobre la música y la batería de la otra.',
+    'Tiene forma de canción: intro con filtro, estrofas, estribillos, puente y un estribillo final con las dos voces a dúo. Entre una parte y otra hay subidas, parones, golpes y ecos, como en una producción de verdad.',
+    'Suena más limpio y más fuerte: la voz lleva compresión y reverb, la música se aparta un poco cuando entra la voz y el resultado queda al mismo volumen que el resto de tu música.',
+    'Antes de guardar ves el plan parte por parte (qué voz y qué música suena en cada una), lo escuchas y puedes pedir «Otra versión» o cambiar la duración.',
+    'La primera vez con cada canción tarda más: separarla en cuatro pistas lleva alrededor de un minuto en un PC. Después queda guardada y ya es inmediato.',
+    'En móviles con menos de 8 GB de RAM se usa el separador de antes (voz y música), porque el nuevo necesita mucha memoria.',
+  ],
   '1.13.0': [
     'Elige tú la portada de un vídeo: en «Editar canción» › «Elegir fotograma» recorres el vídeo entero, fotograma a fotograma si quieres, y usas el que más te guste. También desde el vídeo a pantalla completa, con el botón de la esquina: el fotograma que se ve pasa a ser la portada.',
     'Arreglado: la barra de «Difuminado del vídeo de fondo» no se movía al arrastrarla (el fondo sí cambiaba). Lo mismo le pasaba al selector del modo ligero.',

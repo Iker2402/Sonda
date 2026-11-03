@@ -38,7 +38,14 @@ class Ort {
     } else if (Platform.isMacOS || Platform.isIOS) {
       lib = DynamicLibrary.process();
     } else {
-      lib = DynamicLibrary.open('libonnxruntime.so');
+      // Linux: in the bundle's lib folder, next to sherpa's.
+      final dir = File(Platform.resolvedExecutable).parent.path;
+      final bundled = File('$dir/lib/libonnxruntime.so');
+      lib = DynamicLibrary.open(
+        Platform.isLinux && bundled.existsSync()
+            ? bundled.path
+            : 'libonnxruntime.so',
+      );
     }
     final base = lib
         .lookupFunction<
