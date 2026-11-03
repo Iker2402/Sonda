@@ -37,6 +37,13 @@ android {
         versionName = flutter.versionName
     }
 
+    // Sonda's native sound helpers (time-stretch for the Fusion).
+    externalNativeBuild {
+        cmake {
+            path = file("../../native/sonda_dsp/CMakeLists.txt")
+        }
+    }
+
     signingConfigs {
         create("release") {
             val storePath = keystoreProperties.getProperty("storeFile")
