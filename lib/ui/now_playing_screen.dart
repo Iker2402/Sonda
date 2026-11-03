@@ -423,7 +423,7 @@ class _Controls extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             IconButton(
-              tooltip: 'Aleatorio',
+              tooltip: shuffle ? 'Deshacer la mezcla' : 'Mezclar',
               icon: Icon(
                 Icons.shuffle_rounded,
                 color: shuffle ? scheme.primary : scheme.onSurfaceVariant,

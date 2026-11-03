@@ -205,7 +205,7 @@ class _SongsTabState extends State<SongsTab> {
                           onPressed: () =>
                               player.playSongs(songs, shuffle: true),
                           icon: const Icon(Icons.shuffle_rounded),
-                          label: const Text('Aleatorio'),
+                          label: const Text('Mezclar'),
                         ),
                       ),
                     ],

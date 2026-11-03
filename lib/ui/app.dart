@@ -35,6 +35,8 @@ class MusicApp extends StatelessWidget {
           darkTheme: buildTheme(
             schemeFor(seed: seed, style: style, brightness: Brightness.dark),
           ),
+          builder: (context, child) =>
+              AppBackdrop(child: child ?? const SizedBox.shrink()),
           home: showSplash
               ? const SplashGate(child: HomeScreen())
               : const HomeScreen(),

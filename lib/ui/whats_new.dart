@@ -6,6 +6,11 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.16.0': [
+    '«Aleatorio» ahora se llama «Mezclar»: cambia de sitio todas las canciones (cada vez en un orden nuevo, el mismo que ves en la cola) y empieza por la primera. Tocar una canción de una lista la reproduce en su orden.',
+    'El fondo (el vídeo que suena o las luces de colores) se ve ahora en toda la app: Ajustes, dentro de las listas, artistas y álbumes, al editar una canción, la Fusión… Es el mismo vídeo para todas las pantallas, así que no vuelve a empezar al entrar o salir de una.',
+    'En Ajustes se ve en directo cómo queda el difuminado del vídeo mientras mueves la barra.',
+  ],
   '1.15.0': [
     'La Fusión ahora es un mashup de estudio. Sonda separa cada canción en voz, batería, bajo y resto con un separador mucho mejor, las lleva al mismo tempo (sin que la voz cambie de tono) y a tonos que encajan, y monta una canción nueva cruzándolas: la voz de una sobre la música y la batería de la otra.',
     'Tiene forma de canción: intro con filtro, estrofas, estribillos, puente y un estribillo final con las dos voces a dúo. Entre una parte y otra hay subidas, parones, golpes y ecos, como en una producción de verdad.',

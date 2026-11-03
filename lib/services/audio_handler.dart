@@ -330,8 +330,12 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
 
   // ------------------------------------------------------------- public API
 
-  /// Plays [songs] starting at [start]. If [shuffle] is set the order is mixed
-  /// (keeping the chosen song first). [loop] makes the queue start again
+  /// Plays [songs] starting at [start], in their order.
+  ///
+  /// With [shuffle] it is «Mezclar»: the songs change places (a new random
+  /// order every time, which is also the order shown in the queue) and the
+  /// first one of the new order starts. If [start] points at a song, that
+  /// one goes first and the rest are mixed. [loop] makes the queue start again
   /// when it ends (playlists), even if repetition was switched off.
   Future<void> playSongs(
     List<Song> songs, {
@@ -344,11 +348,18 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
       await setRepeatMode(AudioServiceRepeatMode.all);
     }
     _original = List.of(songs);
-    final wantShuffle = shuffle ?? shuffleOn;
-    if (wantShuffle) {
-      final first = shuffle == true && start == 0
-          ? songs[Random().nextInt(songs.length)]
-          : songs[start];
+    final wantShuffle = shuffle ?? false;
+    if (wantShuffle && start == 0) {
+      final mixed = List.of(songs)..shuffle();
+      // Mixing again should not start with the song that is already on.
+      final now = currentSong.value;
+      if (mixed.length > 1 && mixed.first.id == now?.id) {
+        mixed.add(mixed.removeAt(0));
+      }
+      _songs = mixed;
+      _index = 0;
+    } else if (wantShuffle) {
+      final first = songs[start.clamp(0, songs.length - 1)];
       final rest = List.of(songs)..remove(first);
       rest.shuffle();
       _songs = [first, ...rest];

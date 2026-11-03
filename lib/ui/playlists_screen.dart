@@ -280,7 +280,7 @@ class PlaylistDetail extends StatelessWidget {
                                 ),
                                 const SizedBox(width: 8),
                                 IconButton.filledTonal(
-                                  tooltip: 'Aleatorio',
+                                  tooltip: 'Mezclar',
                                   onPressed: songs.isEmpty
                                       ? null
                                       : () => player.playSongs(

@@ -66,7 +66,7 @@ class HomeTab extends StatelessWidget {
                       Expanded(
                         child: _BigAction(
                           icon: Icons.shuffle_rounded,
-                          label: 'Aleatorio',
+                          label: 'Mezclar',
                           onTap: () =>
                               player.playSongs(library.allSongs, shuffle: true),
                         ),

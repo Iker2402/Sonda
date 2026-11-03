@@ -5,6 +5,7 @@ import '../../app_state.dart';
 import '../../models/song.dart';
 import '../now_playing_screen.dart';
 import 'cover_art.dart';
+import 'video_backdrop.dart';
 
 class MiniPlayer extends StatelessWidget {
   const MiniPlayer({super.key});
@@ -212,6 +213,7 @@ class _ScrubBarState extends State<_ScrubBar> {
 void openNowPlaying(BuildContext context) {
   Navigator.of(context).push(
     PageRouteBuilder(
+      settings: fullScreenRoute,
       transitionDuration: const Duration(milliseconds: 380),
       reverseTransitionDuration: const Duration(milliseconds: 300),
       pageBuilder: (_, _, _) => const NowPlayingScreen(),
