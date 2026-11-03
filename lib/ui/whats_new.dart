@@ -6,6 +6,14 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.15.0': [
+    'La Fusión ahora es un mashup de estudio. Sonda separa cada canción en voz, batería, bajo y resto con un separador mucho mejor, las lleva al mismo tempo (sin que la voz cambie de tono) y a tonos que encajan, y monta una canción nueva cruzándolas: la voz de una sobre la música y la batería de la otra.',
+    'Tiene forma de canción: intro con filtro, estrofas, estribillos, puente y un estribillo final con las dos voces a dúo. Entre una parte y otra hay subidas, parones, golpes y ecos, como en una producción de verdad.',
+    'Suena más limpio y más fuerte: la voz lleva compresión y reverb, la música se aparta un poco cuando entra la voz y el resultado queda al mismo volumen que el resto de tu música.',
+    'Antes de guardar ves el plan parte por parte (qué voz y qué música suena en cada una), lo escuchas y puedes pedir «Otra versión» o cambiar la duración.',
+    'La primera vez con cada canción tarda más: separarla en cuatro pistas lleva alrededor de un minuto en un PC. Después queda guardada y ya es inmediato.',
+    'En móviles con menos de 8 GB de RAM se usa el separador de antes (voz y música), porque el nuevo necesita mucha memoria.',
+  ],
   '1.14.0': [
     'Portadas automáticas de los vídeos mucho mejores: Sonda ya no se queda con el fotograma más colorido sin más. Ahora busca uno que parezca una portada de verdad: nítido (sin el borrón de un movimiento), sin fundidos a negro ni mezclas entre dos planos, con formas grandes que se ven bien en pequeño (un primer plano, una cara, un personaje) y sin pantallas de texto como créditos o letras.',
     'Mira el doble de momentos del vídeo y, alrededor de los dos mejores, vuelve a mirar un poco antes y un poco después para quedarse con el instante más limpio.',

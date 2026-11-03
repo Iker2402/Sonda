@@ -10,16 +10,17 @@ import '../../models/song.dart';
 import '../library_service.dart';
 import '../pcm_decoder.dart';
 import '../separation_service.dart';
-import 'fusion_arrange.dart';
 import 'fusion_cover.dart';
 import 'fusion_engine.dart';
 import 'fusion_render.dart';
+import 'mashup_analysis.dart';
+import 'mashup_plan.dart';
+import 'mashup_render.dart';
 import 'rhythm.dart';
-import 'structure.dart';
 
 /// One song ready to be fused: its sound decoded, its beat and key, how
 /// loud it is, and, once split and analysed, its voice, music and drums
-/// apart and the map of its parts.
+/// apart and its map for the mashup.
 class FusionTrack {
   FusionTrack({
     required this.song,
@@ -44,7 +45,7 @@ class FusionTrack {
   SongStems? stems;
 
   bool get ready => stems?.analysed ?? false;
-  SongMap? get map => stems?.map;
+  MashupMap? get mashup => stems?.mashup;
 }
 
 /// What the analysis isolate sends back.
@@ -143,6 +144,16 @@ class FusionSession extends ChangeNotifier {
     );
   }
 
+  /// After the separator changed: [t]'s parts from the new one, if kept
+  /// from before (otherwise it must be split again).
+  void useCurrentModel(FusionTrack t) {
+    final st = t.stems;
+    final now = separation.cachedStems(t.song, library.musicPath(t.song));
+    if (st == null || now == null || st.voicePath != now.voicePath) {
+      t.stems = now;
+    }
+  }
+
   /// Splits [t] into voice and music and finds its drums and parts (one
   /// song at a time; at once if kept from before). Null if the screen
   /// closed meanwhile.
@@ -184,7 +195,9 @@ class FusionSession extends ChangeNotifier {
       return _analyse(t, kept);
     }
     splitting[id] = 0;
-    splitStage[id] = 'Separando la voz y la música';
+    splitStage[id] = separation.model.demucs
+        ? 'Separando voz, batería, bajo y resto'
+        : 'Separando la voz y la música';
     _notify();
     // The split reports once per half minute of song, which on a phone
     // with the good model can be minutes apart: between reports the
@@ -235,14 +248,12 @@ class FusionSession extends ChangeNotifier {
   Future<SongStems?> _analyse(FusionTrack t, SongStems stems) async {
     final id = t.song.id;
     splitting[id] = 0;
-    splitStage[id] = 'Buscando estrofas y estribillos';
+    splitStage[id] = 'Buscando compases, acordes y estribillos';
     _notify();
     try {
       final done = await separation.analyse(
         t.song,
         stems,
-        mediaPath: library.musicPath(t.song),
-        rhythm: t.rhythm,
         cancelMark: _cancelSplit,
         onProgress: (d) {
           splitting[id] = d;
@@ -262,42 +273,24 @@ class FusionSession extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  /// The plan: whole parts of [a] and [b] taking turns (both analysed).
-  Arrangement arrange(
+  /// The plan: a new song made of the layers of [a] and [b] (both
+  /// analysed).
+  MashupPlan plan(
     FusionTrack a,
     FusionTrack b, {
-    FusionLength length = FusionLength.normal,
-    double balance = 0.5,
+    MashupLength length = MashupLength.normal,
     int seed = 0,
-  }) => arrangeFusion(
-    [_song(a), _song(b)],
-    length: length,
-    balance: balance,
-    seed: seed,
-  );
+  }) => planMashup(a.mashup!, b.mashup!, seed: seed, length: length);
 
-  FusionSong _song(FusionTrack t) => FusionSong(
-    map: t.map!,
-    rhythm: t.rhythm,
-    duration: t.stems!.stats.seconds,
-    loudDb: t.loudDb,
-    stats: t.stems!.stats,
-    hasDrums: t.stems!.drumsPath != null,
+  MashupSource _source(FusionTrack t) => MashupSource(
+    voicePath: t.stems!.voicePath,
+    musicPath: t.stems!.musicPath,
+    drumsPath: t.stems!.drumsPath!,
+    map: t.mashup!,
   );
-
-  List<SongSources> _sources(FusionTrack a, FusionTrack b) => [
-    for (final t in [a, b])
-      SongSources(
-        full: t.pcmPath,
-        fullRate: t.rate,
-        voice: t.stems!.voicePath,
-        music: t.stems!.musicPath,
-        drums: t.stems!.drumsPath,
-      ),
-  ];
 
   /// The last result heard, kept for saving.
-  Arrangement? _heard;
+  MashupPlan? _heard;
   String? _heardPath;
 
   /// The whole result as a WAV, to hear before saving. [onProgress] gets
@@ -305,26 +298,71 @@ class FusionSession extends ChangeNotifier {
   Future<String> preview(
     FusionTrack a,
     FusionTrack b,
-    Arrangement arr, {
+    MashupPlan plan, {
     void Function(double done)? onProgress,
   }) async {
-    if (identical(arr, _heard) && _heardPath != null) {
+    if (identical(plan, _heard) && _heardPath != null) {
       if (File(_heardPath!).existsSync()) return _heardPath!;
     }
     await dir.create(recursive: true);
     final out = p.join(dir.path, 'escucha_${_previews++}.wav');
-    await renderArrangementToWav(
-      arr: arr,
-      sources: _sources(a, b),
+    final ok = await renderMashup(
+      songs: [_source(a), _source(b)],
+      plan: plan,
       outPath: out,
       onProgress: onProgress,
     );
+    if (!ok) throw const FusionCancelled();
     // Only the last one is kept.
     final old = _heardPath;
     if (old != null) _deleteQuietly(old);
-    _heard = arr;
+    _heard = plan;
     _heardPath = out;
     return out;
+  }
+
+  /// What the video shows: in each part, the song whose voice sings (or
+  /// whose music plays), from where that layer starts in it.
+  List<VisualCut> visualCuts(FusionTrack a, FusionTrack b, MashupPlan plan) {
+    final maps = [a.mashup!, b.mashup!];
+    final cuts = <VisualCut>[];
+    final starts = plan.starts;
+    for (var i = 0; i < plan.slots.length; i++) {
+      final slot = plan.slots[i];
+      final t0 = starts[i], t1 = t0 + slot.bars * plan.barSec;
+      final src =
+          slot.layers[MashupLayer.vocals] ?? slot.layers[MashupLayer.harmony]!;
+      if (slot.answer) {
+        // The two voices take turns every two bars: so does the picture.
+        final other = slot.layers[MashupLayer.vocals2]!;
+        for (var q = 0; q < slot.bars; q += 2) {
+          final s = (q ~/ 2).isEven ? src : other;
+          final bars = maps[s.song].bars;
+          final at = bars[min(s.bar + q, bars.length - 1)];
+          cuts.add(
+            VisualCut(
+              s.song,
+              t0 + q * plan.barSec,
+              min(t1, t0 + (q + 2) * plan.barSec),
+              at,
+            ),
+          );
+        }
+        continue;
+      }
+      final bars = maps[src.song].bars;
+      cuts.add(
+        VisualCut(src.song, t0, t1, bars[min(src.bar, bars.length - 1)]),
+      );
+    }
+    // The ending's echo shows the last picture.
+    if (cuts.isNotEmpty) {
+      final last = cuts.removeLast();
+      cuts.add(
+        VisualCut(last.song, last.outStart, plan.duration, last.srcStart),
+      );
+    }
+    return cuts;
   }
 
   /// Writes the whole fusion and adds it to the library as a new song.
@@ -332,7 +370,7 @@ class FusionSession extends ChangeNotifier {
   Future<({Song song, String level})> save(
     FusionTrack a,
     FusionTrack b,
-    Arrangement arr, {
+    MashupPlan plan, {
     void Function(double done, String what)? onProgress,
   }) async {
     await dir.create(recursive: true);
@@ -345,7 +383,7 @@ class FusionSession extends ChangeNotifier {
 
     onProgress?.call(0, 'Mezclando el sonido');
     final String wav;
-    if (identical(arr, _heard) &&
+    if (identical(plan, _heard) &&
         _heardPath != null &&
         File(_heardPath!).existsSync()) {
       // Already made to be heard: the same file.
@@ -353,13 +391,14 @@ class FusionSession extends ChangeNotifier {
       await File(_heardPath!).copy(wav);
     } else {
       wav = p.join(dir.path, 'fusion.wav');
-      await renderArrangementToWav(
-        arr: arr,
-        sources: _sources(a, b),
+      final ok = await renderMashup(
+        songs: [_source(a), _source(b)],
+        plan: plan,
         outPath: wav,
         onProgress: (d) =>
             onProgress?.call(d * mixShare, 'Mezclando el sonido'),
       );
+      if (!ok) throw const FusionCancelled();
     }
     if (_disposed || _cancelled) throw const FusionCancelled();
 
@@ -374,8 +413,8 @@ class FusionSession extends ChangeNotifier {
           wavPath: wav,
           outPath: out,
           visuals: visuals,
-          cuts: arr.visuals,
-          durationSec: arr.duration,
+          cuts: visualCuts(a, b, plan),
+          durationSec: plan.duration,
           workDir: dir.path,
         ),
         onProgress: (d) =>
@@ -413,8 +452,8 @@ class FusionSession extends ChangeNotifier {
       file: result.path,
       title: fusionTitle(a.song, b.song),
       artist: fusionArtist(a.song, b.song),
-      durationMs: (arr.duration * 1000).round(),
-      description: fusionDescription(a.song, b.song, arr),
+      durationMs: (plan.duration * 1000).round(),
+      description: fusionDescription(a.song, b.song, plan),
       cover: cover,
       genre: a.song.genre ?? b.song.genre,
     );
@@ -484,25 +523,39 @@ String fusionArtist(Song a, Song b) {
 }
 
 /// What was done, in words, for the song's description: its parts in
-/// order and how each came in.
-String fusionDescription(Song a, Song b, Arrangement arr) {
+/// order, and whose voice, music and drums each has.
+String fusionDescription(Song a, Song b, MashupPlan plan) {
   String who(Song s) => s.artist == LibraryService.unknownArtist
       ? '«${s.title}»'
       : '«${s.title}» (${s.artist})';
   final names = [a.title, b.title];
   final parts = <String>[];
-  for (final blk in arr.blocks) {
-    final how = blk.move == null
-        ? ''
-        : '${moveName(blk.move!).toLowerCase()} → ';
-    final what = blk.mashup
-        ? 'mashup: la música de «${names[blk.song]}» con la voz de '
-              '«${names[1 - blk.song]}»'
-        : '${blk.label.toLowerCase()} de «${names[blk.song]}»';
-    parts.add('$how$what');
+  for (final slot in plan.slots) {
+    parts.add(
+      '${slotName(slot.kind).toLowerCase()}: ${slotLayers(slot, names)}',
+    );
   }
-  return 'Fusión hecha con Sonda con ${who(a)} y ${who(b)}: '
-      '${parts.join(', ')}.';
+  return 'Mashup hecho con Sonda con ${who(a)} y ${who(b)}, a '
+      '${plan.tempo.round()} BPM. ${parts.join('; ')}.';
+}
+
+/// Whose voice, music and drums a part has, in words.
+String slotLayers(MashupSlot slot, List<String> names) {
+  String q(int s) => '«${names[s]}»';
+  final out = <String>[];
+  final v = slot.voice;
+  if (v == 2) {
+    out.add('las voces de las dos');
+  } else if (v >= 0) {
+    out.add('voz de ${q(v)}');
+  }
+  if (slot.music == slot.drums) {
+    out.add('${v >= 0 ? 'música' : 'la música'} de ${q(slot.music)}');
+  } else {
+    out.add('música de ${q(slot.music)}');
+    out.add('batería de ${q(slot.drums)}');
+  }
+  return out.join(', ');
 }
 
 // Isolate jobs live in functions of their own: a closure takes the

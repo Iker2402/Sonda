@@ -2,17 +2,16 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/song.dart';
+import 'fusion/demucs.dart';
 import 'fusion/drums.dart';
-import 'fusion/rhythm.dart';
+import 'fusion/mashup_analysis.dart';
 import 'fusion/separation.dart';
-import 'fusion/structure.dart';
 import 'library_service.dart';
 import 'settings_service.dart';
 
@@ -25,6 +24,7 @@ class SeparationModel {
     required this.sizeMb,
     required this.url,
     this.spleeter = false,
+    this.demucs = false,
   });
 
   final String id;
@@ -37,25 +37,29 @@ class SeparationModel {
 
   /// Spleeter comes as a .tar.bz2 with two models; UVR as one .onnx.
   final bool spleeter;
+
+  /// Demucs splits into four parts (the drums too) through onnxruntime.
+  final bool demucs;
 }
 
-/// The two parts of a song, on disk (16-bit stereo raw at 44.1 kHz), and
-/// once analysed for the fusion, the drums of its music and its map of
-/// parts (intro, verses, choruses…).
+/// The parts of a song, on disk (16-bit stereo raw at 44.1 kHz): its voice
+/// and its music, the drums of that music (from Demucs, or found in the
+/// music afterwards), and once analysed, its map for the mashup (bars,
+/// key, chords and voice bar by bar).
 class SongStems {
   SongStems({
     required this.voicePath,
     required this.musicPath,
     required this.stats,
     this.drumsPath,
-    this.map,
+    this.mashup,
   });
   final String voicePath, musicPath;
   final StemStats stats;
   final String? drumsPath;
-  final SongMap? map;
+  final MashupMap? mashup;
 
-  bool get analysed => drumsPath != null && map != null;
+  bool get analysed => drumsPath != null && mashup != null;
 }
 
 /// The voice/music separation models (downloaded once), and the parts of
@@ -92,15 +96,35 @@ class SeparationService extends ChangeNotifier {
     url: '$_base/UVR-MDX-NET-Voc_FT.onnx',
   );
 
-  /// The good model needs more memory and time than a phone can give.
-  static List<SeparationModel> get models =>
-      Platform.isAndroid || Platform.isIOS
-      ? const [_rapida]
-      : const [_rapida, _calidad];
+  static const _estudio = SeparationModel(
+    id: 'estudio',
+    label: 'Estudio',
+    description:
+        'Demucs v4. Separa voz, batería, bajo y resto con calidad de '
+        'estudio: es la que da los mejores mashups. Tarda alrededor de un '
+        'minuto por canción en el PC (varios en el móvil) y necesita unos '
+        '3 GB de memoria libre',
+    sizeMb: 174,
+    url:
+        'https://github.com/mcfredrick/client-side-ml/releases/download/'
+        'v0.1.0/htdemucs.onnx',
+    demucs: true,
+  );
 
+  /// Demucs needs about 2.7 GB at its peak: only phones with 8 GB or more.
+  /// UVR needs more memory and time than a phone can give.
+  static List<SeparationModel> get models {
+    if (Platform.isAndroid || Platform.isIOS) {
+      final mb = deviceMemoryMb();
+      return [if (mb != null && mb >= 7000) _estudio, _rapida];
+    }
+    return const [_estudio, _rapida, _calidad];
+  }
+
+  /// The chosen model, or the best this device can run.
   SeparationModel get model =>
       models.where((m) => m.id == settings.separationModel).firstOrNull ??
-      _rapida;
+      models.first;
 
   bool? _available;
 
@@ -114,8 +138,10 @@ class SeparationService extends ChangeNotifier {
   Directory _modelDir(SeparationModel m) =>
       Directory(p.join(modelsDir.path, m.id));
 
-  /// The model's files, if it is installed.
+  /// The model's files, if it is installed (not for Demucs: see
+  /// [demucsModel]).
   SeparatorFiles? files(SeparationModel m) {
+    if (m.demucs) return null;
     final d = _modelDir(m).path;
     if (m.spleeter) {
       final v = File(p.join(d, 'vocals.onnx'));
@@ -127,7 +153,17 @@ class SeparationService extends ChangeNotifier {
     return f.existsSync() ? SeparatorFiles.uvr(f.path) : null;
   }
 
-  bool installed(SeparationModel m) => files(m) != null;
+  /// Demucs' model file, if it is installed.
+  String? demucsModel(SeparationModel m) {
+    if (!m.demucs) return null;
+    final f = File(
+      p.join(_modelDir(m).path, p.basename(Uri.parse(m.url).path)),
+    );
+    return f.existsSync() ? f.path : null;
+  }
+
+  bool installed(SeparationModel m) =>
+      m.demucs ? demucsModel(m) != null : files(m) != null;
   bool get ready => available && installed(model);
 
   // ------------------------------------------------------------ download
@@ -264,17 +300,17 @@ class SeparationService extends ChangeNotifier {
       // Used now: the last to be cleaned.
       meta.setLastModifiedSync(DateTime.now());
       final drums = p.join(d.path, 'bateria.raw');
-      SongMap? map;
-      final m = j['map'];
-      if (m is Map && j['mapVersion'] == _mapVersion) {
-        map = SongMap.fromJson(m.cast<String, dynamic>());
+      MashupMap? mashup;
+      final m = j['mashup'];
+      if (m is Map && j['mashupVersion'] == _mashupVersion) {
+        mashup = MashupMap.fromJson(m.cast<String, dynamic>());
       }
       return SongStems(
         voicePath: voice,
         musicPath: music,
         stats: stats,
         drumsPath: File(drums).existsSync() ? drums : null,
-        map: map,
+        mashup: mashup,
       );
     } catch (_) {
       return null;
@@ -293,8 +329,7 @@ class SeparationService extends ChangeNotifier {
     void Function(double done)? onProgress,
   }) async {
     final m = model;
-    final f = files(m);
-    if (f == null) throw StateError('modelo no instalado');
+    if (!installed(m)) throw StateError('modelo no instalado');
     final d = _stemDir(s, m);
     // The same song being split already (a screen closed and opened
     // again): wait for it rather than write the same files twice.
@@ -304,7 +339,7 @@ class SeparationService extends ChangeNotifier {
       if (r != null) return r;
       if (cancelMark != null && File(cancelMark).existsSync()) return null;
     }
-    final job = _split(d, f, mediaPath, pcmPath, rate, cancelMark, onProgress);
+    final job = _split(d, m, mediaPath, pcmPath, rate, cancelMark, onProgress);
     _running[d.path] = job;
     try {
       return await job;
@@ -317,7 +352,7 @@ class SeparationService extends ChangeNotifier {
 
   Future<SongStems?> _split(
     Directory d,
-    SeparatorFiles f,
+    SeparationModel m,
     String mediaPath,
     String pcmPath,
     int rate,
@@ -327,17 +362,31 @@ class SeparationService extends ChangeNotifier {
     await d.create(recursive: true);
     final voice = p.join(d.path, 'voz.raw');
     final music = p.join(d.path, 'musica.raw');
+    final drums = p.join(d.path, 'bateria.raw');
     final meta = File(p.join(d.path, 'datos.json'));
     if (meta.existsSync()) meta.deleteSync();
-    final stats = await separateSong(
-      pcmPath: pcmPath,
-      rate: rate,
-      model: f,
-      voicePath: voice,
-      musicPath: music,
-      cancelMark: cancelMark,
-      onProgress: onProgress,
-    );
+    final demucs = demucsModel(m);
+    final stats = demucs != null
+        ? await separateDemucs(
+            modelPath: demucs,
+            pcmPath: pcmPath,
+            rate: rate,
+            voicePath: voice,
+            musicPath: music,
+            drumsPath: drums,
+            cancelMark: cancelMark,
+            threads: defaultSeparationThreads(),
+            onProgress: onProgress,
+          )
+        : await separateSong(
+            pcmPath: pcmPath,
+            rate: rate,
+            model: files(m)!,
+            voicePath: voice,
+            musicPath: music,
+            cancelMark: cancelMark,
+            onProgress: onProgress,
+          );
     if (stats == null) {
       try {
         await d.delete(recursive: true);
@@ -349,26 +398,31 @@ class SeparationService extends ChangeNotifier {
     );
     unawaited(trimCache(keep: {d.path}));
     notifyListeners();
-    return SongStems(voicePath: voice, musicPath: music, stats: stats);
+    return SongStems(
+      voicePath: voice,
+      musicPath: music,
+      stats: stats,
+      drumsPath: demucs != null ? drums : null,
+    );
   }
 
-  /// Bump when the analysis changes: old maps are made again.
-  static const _mapVersion = 1;
+  /// Bump when the mashup analysis changes: old maps are made again.
+  static const _mashupVersion = 1;
 
-  /// Takes the drums out of [st]'s music and finds its parts (with its beat
-  /// [rhythm]), and keeps both with the parts. Null if cancelled.
+  /// Finds the drums in [st]'s music if the separator did not give them,
+  /// and maps the song for the mashup; keeps both with the parts. Null if
+  /// cancelled.
   Future<SongStems?> analyse(
     Song s,
     SongStems st, {
-    required String mediaPath,
-    required RhythmInfo rhythm,
     String? cancelMark,
     void Function(double done)? onProgress,
   }) async {
     if (st.analysed) return st;
     final dir = p.dirname(st.musicPath);
     final drums = p.join(dir, 'bateria.raw');
-    if (st.drumsPath == null) {
+    final hadDrums = st.drumsPath != null;
+    if (!hadDrums) {
       final ok = await separateDrums(
         musicPath: st.musicPath,
         drumsPath: '$drums.part',
@@ -378,19 +432,14 @@ class SeparationService extends ChangeNotifier {
       if (!ok) return null;
       await File('$drums.part').rename(drums);
     }
-    final mapJson = await _mapInIsolate(
-      st.musicPath,
-      st.voicePath,
-      rhythm.toJson(),
-      st.stats.toJson(),
-    );
+    final json = await _mashupInIsolate(st.voicePath, st.musicPath, drums);
     onProgress?.call(1);
-    final map = SongMap.fromJson(mapJson);
+    if (json == null) throw Exception('canción demasiado corta');
     final meta = File(p.join(dir, 'datos.json'));
     try {
       final j = jsonDecode(await meta.readAsString()) as Map<String, dynamic>;
-      j['map'] = mapJson;
-      j['mapVersion'] = _mapVersion;
+      j['mashup'] = json;
+      j['mashupVersion'] = _mashupVersion;
       await meta.writeAsString(jsonEncode(j));
     } catch (_) {}
     unawaited(trimCache(keep: {dir}));
@@ -399,7 +448,7 @@ class SeparationService extends ChangeNotifier {
       musicPath: st.musicPath,
       stats: st.stats,
       drumsPath: drums,
-      map: map,
+      mashup: MashupMap.fromJson(json),
     );
   }
 
@@ -481,53 +530,28 @@ void _unpack(String archivePath, String dir) {
 
 /// Its own function so the isolate's closure holds only these values (a
 /// closure takes the variables of the whole function it is written in).
-Future<Map<String, dynamic>> _mapInIsolate(
-  String music,
+Future<Map<String, dynamic>?> _mashupInIsolate(
   String voice,
-  Map<String, dynamic> rhythm,
-  Map<String, dynamic> stats,
-) => Isolate.run(() => _mapSong(music, voice, rhythm, stats));
+  String music,
+  String drums,
+) => Isolate.run(
+  () => analyzeMashup(
+    voicePath: voice,
+    musicPath: music,
+    drumsPath: drums,
+  )?.toJson(),
+);
 
-/// In the analysis isolate: the music and the voice at about 11 kHz (four
-/// frames averaged), and the map of the song's parts.
-Map<String, dynamic> _mapSong(
-  String musicPath,
-  String voicePath,
-  Map<String, dynamic> rhythm,
-  Map<String, dynamic> stats,
-) {
-  Float32List mono(String path) {
-    final f = File(path).openSync();
-    try {
-      final frames = f.lengthSync() ~/ 4;
-      final out = Float32List(frames ~/ 4);
-      const chunk = 1 << 16;
-      final bytes = Uint8List(chunk * 4);
-      var o = 0;
-      while (o < out.length) {
-        final got = f.readIntoSync(bytes) ~/ 16;
-        if (got <= 0) break;
-        final d = Int16List.view(bytes.buffer, 0, got * 8);
-        for (var i = 0; i < got && o < out.length; i++) {
-          var acc = 0;
-          for (var k = 0; k < 8; k++) {
-            acc += d[i * 8 + k];
-          }
-          out[o++] = acc / (8 * 32768);
-        }
+/// Total memory of this device in MB (Android and Linux), or null.
+int? deviceMemoryMb() {
+  try {
+    if (!Platform.isAndroid && !Platform.isLinux) return null;
+    for (final l in File('/proc/meminfo').readAsLinesSync()) {
+      if (l.startsWith('MemTotal:')) {
+        final kb = int.parse(l.split(RegExp(r'\s+'))[1]);
+        return kb ~/ 1024;
       }
-      return out;
-    } finally {
-      f.closeSync();
     }
-  }
-
-  final map = analyzeStructure(
-    mono: mono(musicPath),
-    rate: separationRate ~/ 4,
-    rhythm: RhythmInfo.fromJson(rhythm)!,
-    voice: StemStats.fromJson(stats),
-    voiceMono: mono(voicePath),
-  );
-  return map.toJson();
+  } catch (_) {}
+  return null;
 }
