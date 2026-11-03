@@ -14,6 +14,7 @@ import 'home_screen.dart';
 import 'sync_screen.dart';
 import 'error_details.dart';
 import 'whats_new.dart';
+import 'widgets/lrclib_button.dart';
 import '../services/power.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -57,7 +58,7 @@ class SettingsScreen extends StatelessWidget {
               onChanged: player.setNormalize,
               title: const Text('Volumen uniforme'),
               subtitle: const Text(
-                'Nivela todas las canciones a la misma sonoridad para que ninguna suene de repente mucho más fuerte.',
+                'Todas las canciones suenan igual de fuerte: baja las que están muy altas y sube las flojas (sin distorsionar).',
               ),
             ),
             ListTile(
@@ -237,6 +238,8 @@ class SettingsScreen extends StatelessWidget {
               subtitle: SelectableText(library.root.path),
             ),
             const _AnalysisTile(),
+            const _Section('Letras'),
+            const LrcLibAllTile(),
             if (WhisperService.supported) ...[
               const _Section('Letras automáticas (Whisper)'),
               const _WhisperTiles(),

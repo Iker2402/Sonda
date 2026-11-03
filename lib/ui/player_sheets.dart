@@ -63,7 +63,10 @@ Future<void> showSleepTimerSheet(BuildContext context) {
                         Navigator.pop(ctx);
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
-                            content: Text('La música se parará en $m minutos'),
+                            content: Text(
+                              'La música se parará en $m minutos. '
+                              'Antes irá bajando poco a poco.',
+                            ),
                           ),
                         );
                       },

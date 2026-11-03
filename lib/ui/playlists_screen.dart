@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../models/song.dart';
+import 'group_screen.dart';
+import 'stats_screen.dart';
 import 'widgets/cover_art.dart';
 import 'widgets/song_tile.dart';
 
@@ -46,6 +48,7 @@ class PlaylistsScreen extends StatelessWidget {
                 ),
               ),
             ),
+            const SliverToBoxAdapter(child: _SmartLists()),
             if (lists.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
@@ -319,21 +322,59 @@ class PlaylistDetail extends StatelessWidget {
               else
                 SliverReorderableList(
                   itemCount: songs.length,
-                  onReorderItem: (a, b) =>
-                      library.reorderPlaylist(playlist, a, b),
-                  itemBuilder: (context, i) => SongTile(
-                    key: ValueKey(songs[i].id),
-                    song: songs[i],
-                    playlist: playlist,
-                    onTap: () => player.playSongs(songs, start: i, loop: true),
-                    trailing: ReorderableDragStartListener(
-                      index: i,
-                      child: const Padding(
-                        padding: EdgeInsets.all(8),
-                        child: Icon(Icons.drag_handle_rounded),
+                  // Drag the handle to move a song; by the visible songs'
+                  // ids, so a missing file in the list cannot shift them.
+                  onReorderItem: (a, b) {
+                    final ids = songs.map((s) => s.id).toList();
+                    final id = ids.removeAt(a);
+                    ids.insert(b.clamp(0, ids.length), id);
+                    library.setPlaylistOrder(playlist, ids);
+                  },
+                  itemBuilder: (context, i) {
+                    final song = songs[i];
+                    return Dismissible(
+                      key: ValueKey(song.id),
+                      // Swipe sideways to take it out of the list.
+                      background: _SwipeRemove(alignment: Alignment.centerLeft),
+                      secondaryBackground: _SwipeRemove(
+                        alignment: Alignment.centerRight,
                       ),
-                    ),
-                  ),
+                      onDismissed: (_) {
+                        final at = playlist.songIds.indexOf(song.id);
+                        library.removeFromPlaylist(playlist, song.id);
+                        ScaffoldMessenger.of(context)
+                          ..hideCurrentSnackBar()
+                          ..showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                '«${song.title}» quitada de la lista',
+                              ),
+                              action: SnackBarAction(
+                                label: 'Deshacer',
+                                onPressed: () => library.insertInPlaylist(
+                                  playlist,
+                                  song.id,
+                                  at,
+                                ),
+                              ),
+                            ),
+                          );
+                      },
+                      child: SongTile(
+                        song: song,
+                        playlist: playlist,
+                        onTap: () =>
+                            player.playSongs(songs, start: i, loop: true),
+                        trailing: ReorderableDragStartListener(
+                          index: i,
+                          child: const Padding(
+                            padding: EdgeInsets.all(8),
+                            child: Icon(Icons.drag_handle_rounded),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               const SliverToBoxAdapter(child: SizedBox(height: 24)),
             ],
@@ -419,5 +460,127 @@ class PlaylistDetail extends StatelessWidget {
         all.where((s) => result.contains(s.id)).map((s) => s.id),
       );
     }
+  }
+}
+
+/// Lists that make themselves from how you listen: they change on their own.
+class _SmartLists extends StatelessWidget {
+  const _SmartLists();
+
+  static const _monthMs = 30 * 24 * 3600 * 1000;
+
+  @override
+  Widget build(BuildContext context) {
+    final all = library.allSongs;
+    if (all.isEmpty) return const SizedBox.shrink();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final played = all.where((s) => s.playCount > 0).toList()
+      ..sort((a, b) {
+        final c = b.playCount.compareTo(a.playCount);
+        return c != 0 ? c : b.lastPlayedAt.compareTo(a.lastPlayedAt);
+      });
+    final never = all.where((s) => s.playCount == 0).toList()
+      ..sort((a, b) => b.addedAt.compareTo(a.addedAt));
+    final month = all.where((s) => now - s.addedAt < _monthMs).toList()
+      ..sort((a, b) => b.addedAt.compareTo(a.addedAt));
+    final forgotten =
+        all
+            .where((s) => s.playCount >= 3 && now - s.lastPlayedAt > _monthMs)
+            .toList()
+          ..sort((a, b) => b.playCount.compareTo(a.playCount));
+    final items = [
+      (
+        Icons.local_fire_department_rounded,
+        'Más escuchadas',
+        played.take(50).toList(),
+      ),
+      (Icons.fiber_new_rounded, 'Añadidas este mes', month),
+      (Icons.explore_outlined, 'Sin escuchar todavía', never),
+      (
+        Icons.history_rounded,
+        'Hace tiempo que no suenan',
+        forgotten.take(50).toList(),
+      ),
+    ].where((e) => e.$3.isNotEmpty).toList();
+    if (items.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 8),
+            child: Text('Automáticas', style: theme.textTheme.titleMedium),
+          ),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              ActionChip(
+                avatar: const Icon(Icons.insights_rounded, size: 18),
+                label: const Text('Tus estadísticas'),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const StatsScreen()),
+                ),
+              ),
+              for (final (icon, name, songs) in items)
+                ActionChip(
+                  avatar: Icon(icon, size: 18),
+                  label: Text('$name · ${songs.length}'),
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => GroupScreen(
+                        group: SongGroup(
+                          name: name,
+                          subtitle:
+                              '${songs.length} ${songs.length == 1 ? 'canción' : 'canciones'} · '
+                              'se actualiza sola',
+                          songs: songs,
+                        ),
+                        icon: icon,
+                        keepOrder: true,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          if (library.playlists.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 4, top: 16),
+              child: Text('Tus listas', style: theme.textTheme.titleMedium),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SwipeRemove extends StatelessWidget {
+  const _SwipeRemove({required this.alignment});
+  final Alignment alignment;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      color: scheme.errorContainer.withValues(alpha: 0.85),
+      alignment: alignment,
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.playlist_remove_rounded, color: scheme.onErrorContainer),
+          const SizedBox(width: 8),
+          Text(
+            'Quitar de la lista',
+            style: TextStyle(color: scheme.onErrorContainer),
+          ),
+        ],
+      ),
+    );
   }
 }

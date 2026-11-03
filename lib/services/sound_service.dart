@@ -90,6 +90,29 @@ class SoundService extends ChangeNotifier {
     return top > 0 ? -0.5 * top : 0;
   }
 
+  /// «Volumen uniforme» for quiet songs: the player's volume cannot go
+  /// above 100 %, so what a quiet song still lacks is added here, before
+  /// the limiter (which keeps the peaks from distorting).
+  double _boostDb = 0;
+  double _appliedBoostDb = 0;
+
+  /// The boost really in the sound chain now (0 where the chain cannot do
+  /// it: a PC whose libmpv lacks the filters).
+  double get appliedBoostDb => _appliedBoostDb;
+
+  bool get _boostPossible =>
+      Platform.isAndroid ||
+      (!_apple && _mpvStyle != null && _mpvStyle != '' && !_disabledAfterError);
+
+  /// Asks for [db] of boost (0..12). Applied right away, not debounced: it
+  /// changes with the song.
+  void setBoostDb(double db) {
+    final v = (db.clamp(0.0, 12.0) * 4).round() / 4; // 0.25 dB steps
+    if ((v - _boostDb).abs() < 0.01) return;
+    _boostDb = v;
+    unawaited(_apply());
+  }
+
   Song? _song;
 
   /// Realce works above the point where the current song's file was cut.
@@ -192,6 +215,11 @@ class SoundService extends ChangeNotifier {
         } else {
           await _applyDesktop();
         }
+        final applied = _boostPossible ? _boostDb : 0.0;
+        if (applied != _appliedBoostDb) {
+          _appliedBoostDb = applied;
+          notifyListeners(); // the player sets its volume to match
+        }
       } while (_again);
     } catch (e) {
       debugPrint('Sound settings failed: $e');
@@ -261,9 +289,10 @@ class SoundService extends ChangeNotifier {
       taps48 = d.rates[48000]!.taps;
     }
     await _channel.invokeMethod('update', {
-      'eq': eqActive,
-      'gains': gains,
-      'preampDb': preampDb,
+      // The boost goes through the equalizer's preamp (before the limiter).
+      'eq': eqActive || _boostDb > 0,
+      'gains': eqActive ? gains : List.filled(5, 0.0),
+      'preampDb': preampDb + _boostDb,
       'realce': realceOn ? realceAmount : 0.0,
       'realceHz': realceHz.toDouble(),
       'ir44': a,
@@ -282,7 +311,7 @@ class SoundService extends ChangeNotifier {
     _mpv.removeWhere(_isDisposed);
     _mpv.add(player);
     unawaited(_setAf(player, _lastAf ?? _eqOnlyGraph()));
-    if (_lastAf == null && (realceOn || spaceOn || eqActive)) {
+    if (_lastAf == null && (realceOn || spaceOn || eqActive || _boostDb > 0)) {
       unawaited(_apply());
     }
   }
@@ -301,7 +330,7 @@ class SoundService extends ChangeNotifier {
   bool _disabledAfterError = false;
 
   Future<void> _applyDesktop() async {
-    final wantsFull = realceOn || spaceOn || eqActive;
+    final wantsFull = realceOn || spaceOn || eqActive || _boostDb > 0;
     if (_apple) _mpvStyle = '';
     if (wantsFull && _mpvStyle == null) {
       await _probe();
@@ -316,6 +345,7 @@ class SoundService extends ChangeNotifier {
       final g = buildGraph(
         eqGains: eqActive ? gains : null,
         preampDb: preampDb,
+        boostDb: _boostDb,
         realce: realceOn ? realceAmount : 0,
         realceHz: realceHz,
         irPath: ir,
@@ -392,6 +422,7 @@ class SoundService extends ChangeNotifier {
   static String? buildGraph({
     List<double>? eqGains,
     double preampDb = 0,
+    double boostDb = 0,
     double realce = 0,
     int realceHz = 16000,
     String? irPath,
@@ -402,7 +433,8 @@ class SoundService extends ChangeNotifier {
     final eq = eqGains != null && eqGains.any((g) => g.abs() >= 0.05);
     final rx = realce > 0.001 && realceHz > 0;
     final space = irPath != null;
-    if (!eq && !rx && !space) return null;
+    final boost = boostDb > 0.01;
+    if (!eq && !rx && !space && !boost) return null;
     final chain = <String>[
       'aformat=channel_layouts=stereo',
       // Everything after this runs at 48 kHz (the 360° filters' rate and
@@ -411,10 +443,9 @@ class SoundService extends ChangeNotifier {
           ? 'aresample=48000:resampler=soxr:precision=28'
           : 'aresample=48000:filter_size=64:phase_shift=12:cutoff=0.97',
     ];
-    if (eq) {
-      if (preampDb != 0) chain.add('volume=${preampDb.toStringAsFixed(2)}dB');
-      chain.addAll(_eqFilters(eqGains));
-    }
+    final pre = (eq ? preampDb : 0) + (boost ? boostDb : 0);
+    if (pre.abs() > 0.01) chain.add('volume=${pre.toStringAsFixed(2)}dB');
+    if (eq) chain.addAll(_eqFilters(eqGains));
     final g = StringBuffer('[in]${chain.join(',')}');
     if (rx) {
       final f2 = min(realceHz.toDouble(), 48000 * 0.45);

@@ -6,6 +6,16 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.17.0': [
+    'Volumen uniforme de verdad: antes solo bajaba las canciones muy fuertes, y las flojas se quedaban flojas aunque las pusieras al 100 %. Ahora también sube las flojas (hasta 12 dB), con un limitador para que no distorsionen. Viene activado y está en Ajustes.',
+    'Letras desde internet: en una canción sin letra, «Buscar en internet» la trae de LRCLIB (gratis y abierto), sincronizada si la hay. En Ajustes › Letras se buscan las de todas las canciones que no tienen. Se guardan y luego funcionan sin conexión.',
+    'Temporizador para dormir más suave: la música va bajando poco a poco durante el último tramo (hasta 5 minutos) en vez de pararse de golpe.',
+    'Listas automáticas en Listas: Más escuchadas, Añadidas este mes, Sin escuchar todavía y Hace tiempo que no suenan. Se actualizan solas.',
+    'Dentro de una lista: arrastra el asa para cambiar el orden y desliza una canción hacia un lado para quitarla (con «Deshacer»).',
+    'El buscador encuentra también por género, año y por un trozo de la letra.',
+    'Tus estadísticas (en Listas): reproducciones, horas de música, tus canciones y artistas más escuchados del mes, del año o de siempre.',
+    'Android: widget para la pantalla de inicio con la canción que suena, su portada y los botones de anterior, pausa y siguiente.',
+  ],
   '1.16.0': [
     '«Aleatorio» ahora se llama «Mezclar»: cambia de sitio todas las canciones (cada vez en un orden nuevo, el mismo que ves en la cola) y empieza por la primera. Tocar una canción de una lista la reproduce en su orden.',
     'El fondo (el vídeo que suena o las luces de colores) se ve ahora en toda la app: Ajustes, dentro de las listas, artistas y álbumes, al editar una canción, la Fusión… Es el mismo vídeo para todas las pantallas, así que no vuelve a empezar al entrar o salir de una.',
