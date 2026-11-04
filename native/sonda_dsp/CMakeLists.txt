@@ -11,7 +11,10 @@ set_target_properties(sonda_dsp PROPERTIES
   POSITION_INDEPENDENT_CODE ON)
 target_include_directories(sonda_dsp PRIVATE third_party)
 if(MSVC)
-  target_compile_options(sonda_dsp PRIVATE /O2 /fp:fast /W3)
+  # /O2 only outside Debug: Debug adds the run-time checks (/RTC1), which
+  # MSVC refuses next to /O2 (error D8016). The automatic tester builds
+  # Debug.
+  target_compile_options(sonda_dsp PRIVATE $<$<NOT:$<CONFIG:Debug>>:/O2> /fp:fast /W3)
 else()
   target_compile_options(sonda_dsp PRIVATE -O3 -ffast-math -Wno-unused-parameter)
 endif()
