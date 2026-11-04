@@ -532,6 +532,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
   Future<void> _recreatePlayers() async {
     _completeFadeNow();
     _forgetGapless();
+    _playingTag = null;
     final speed = _player.speed;
     final old = List.of(_players);
     for (var i = 0; i < _players.length; i++) {
@@ -861,6 +862,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     if (i < 0 || i >= _songs.length) return;
     _completeFadeNow();
     _forgetGapless();
+    _playingTag = null;
     final token = ++_loadToken;
     _index = i;
     final song = _songs[i];
@@ -919,6 +921,39 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     _gaplessSongId = null;
   }
 
+  /// The tag of the engine's item that is playing now: null for a song
+  /// loaded on its own (always the first item), the queued tag after a
+  /// change with no gap. The engine's own index can lag behind the list on
+  /// the phone (ExoPlayer tells it later), so the list is read by tags.
+  String? _playingTag;
+
+  /// The engine's state, for the automatic tester's error messages.
+  @visibleForTesting
+  String get engineDebug {
+    final p = _player;
+    List<String?> tags;
+    try {
+      tags = [for (final s in p.sequence) s.tag as String?];
+    } catch (_) {
+      tags = const [];
+    }
+    return 'cancion=${currentSong.value?.title} indice=${p.currentIndex} '
+        'lista=$tags sonando=$_playingTag siguiente=$_gaplessTag '
+        'estado=${p.processingState.name} pos=${p.position.inMilliseconds} '
+        'play=${p.playing}';
+  }
+
+  /// Where the playing item is in [p]'s list.
+  int _playingPos(AudioPlayer p) {
+    final tag = _playingTag;
+    if (tag == null) return 0;
+    try {
+      final i = p.sequence.indexWhere((s) => s.tag == tag);
+      if (i >= 0) return i;
+    } catch (_) {}
+    return p.currentIndex ?? 0;
+  }
+
   /// The song that should follow the current one with no gap, if any:
   /// every song with the crossfade off; with it on, the next song of the
   /// same album (an album flows on with no fade) and songs too short to
@@ -959,7 +994,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     final want = _gaplessTarget();
     final wantId = want == null ? null : _songs[want].id;
     final count = p.audioSources.length;
-    final cur = p.currentIndex ?? 0;
+    final cur = _playingPos(p);
     final queued = count > cur + 1;
     if (queued && wantId != null && wantId == _gaplessSongId) return;
     if (!queued && wantId == null) return;
@@ -994,6 +1029,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     if (ci >= seq.length || seq[ci].tag != tag) return;
     final id = _gaplessSongId;
     _forgetGapless();
+    _playingTag = tag;
     var idx = _nextIndex(auto: true) ?? -1;
     if (idx < 0 || _songs[idx].id != id) {
       idx = _songs.indexWhere((s) => s.id == id);
@@ -1006,9 +1042,9 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     // What already played leaves the engine's list, which stays short.
     _gaplessOps = _gaplessOps
         .then((_) async {
-          if (ci > 0 && identical(p, _player)) {
-            await p.removeAudioSourceRange(0, ci);
-          }
+          if (!identical(p, _player) || _playingTag != tag) return;
+          final played = _playingPos(p);
+          if (played > 0) await p.removeAudioSourceRange(0, played);
         })
         .catchError((Object e) => debugPrint('Gapless: $e'));
     _syncGapless();
@@ -1114,6 +1150,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     if (_fading) _completeFadeNow();
     _fading = true;
     _forgetGapless();
+    _playingTag = null;
     final token = ++_loadToken;
     final from = _player;
     final toIdx = 1 - _active;
