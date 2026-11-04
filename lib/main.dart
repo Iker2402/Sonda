@@ -58,7 +58,7 @@ Future<void> main(List<String> args) async {
   sound = SoundService(settings);
   backup = BackupService(library);
   downloads = DownloadsWatcher(library, settings);
-  sync = SyncService(library, backup);
+  sync = SyncService(library, backup, settings);
   whisper = WhisperService(library, settings);
   separation = SeparationService(library, settings);
   fusionJobs = FusionJobs(library, separation);
@@ -102,6 +102,25 @@ Future<void> main(List<String> args) async {
   void onlineTags() => unawaited(OnlineTags.runByItself(library, settings));
   library.onSongsAdded = onlineTags;
   _whenVisible(const Duration(seconds: 20), onlineTags);
+  // Wi-Fi sync by itself with the paired devices: always on the PC; on the
+  // phone only while Sonda is on screen.
+  if (!sondaTestMode) {
+    sync.onAutoNews = (text) =>
+        appMessenger.currentState?.showSnackBar(SnackBar(content: Text(text)));
+    void autoSync() {
+      final s = WidgetsBinding.instance.lifecycleState;
+      unawaited(
+        sync.setAutoWanted(
+          !Platform.isAndroid ||
+              s == AppLifecycleState.resumed ||
+              s == AppLifecycleState.inactive,
+        ),
+      );
+    }
+
+    AppLifecycleListener(onStateChange: (_) => autoSync());
+    _whenVisible(const Duration(seconds: 6), autoSync);
+  }
 
   final splash = settings.splashEnabled && !sondaTestMode;
   runApp(MusicApp(showSplash: splash));

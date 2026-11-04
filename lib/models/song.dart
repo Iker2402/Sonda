@@ -74,6 +74,17 @@ class Song {
   SongStyle? style;
 
   bool favorite;
+
+  /// When [favorite] was last changed by hand (ms; 0 = before v1.21), so
+  /// the Wi-Fi sync keeps the latest choice, also a removed favourite.
+  int favoriteAt = 0;
+
+  /// Whether [favorite] of [a] should replace the one of [b] (the newer
+  /// choice wins; with no dates, a favourite is never lost).
+  static bool favoriteWins(Song a, Song b) =>
+      a.favorite != b.favorite &&
+      (a.favoriteAt != b.favoriteAt ? a.favoriteAt > b.favoriteAt : a.favorite);
+
   int playCount;
   int lastPlayedAt;
   final int addedAt;
@@ -180,6 +191,7 @@ class Song {
     'cutoffHz': cutoffHz,
     'bitrateKbps': bitrateKbps,
     if (description != null) 'description': description,
+    if (favoriteAt > 0) 'favoriteAt': favoriteAt,
   };
 
   factory Song.fromJson(Map<String, dynamic> j) =>
@@ -210,7 +222,8 @@ class Song {
         ..loudnessDb = (j['loudnessDb'] as num?)?.toDouble()
         ..cutoffHz = j['cutoffHz'] as int?
         ..bitrateKbps = j['bitrateKbps'] as int?
-        ..description = j['description'] as String?;
+        ..description = j['description'] as String?
+        ..favoriteAt = (j['favoriteAt'] as num?)?.toInt() ?? 0;
 }
 
 class Playlist {
@@ -219,6 +232,7 @@ class Playlist {
     required this.name,
     List<String>? songIds,
     this.coverFile,
+    this.updatedAt = 0,
   }) : songIds = songIds ?? [];
 
   final String id;
@@ -226,11 +240,18 @@ class Playlist {
   final List<String> songIds;
   String? coverFile;
 
+  /// When its name or its songs last changed (ms since epoch; 0 = before
+  /// v1.21). The Wi-Fi sync keeps the newer version of a list.
+  int updatedAt;
+
+  void touch() => updatedAt = DateTime.now().millisecondsSinceEpoch;
+
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
     'songIds': songIds,
     'coverFile': coverFile,
+    if (updatedAt > 0) 'updatedAt': updatedAt,
   };
 
   factory Playlist.fromJson(Map<String, dynamic> j) => Playlist(
@@ -238,5 +259,6 @@ class Playlist {
     name: j['name'] as String? ?? 'Lista',
     songIds: (j['songIds'] as List?)?.cast<String>() ?? [],
     coverFile: j['coverFile'] as String?,
+    updatedAt: (j['updatedAt'] as num?)?.toInt() ?? 0,
   );
 }

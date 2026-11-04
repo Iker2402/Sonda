@@ -20,15 +20,19 @@ class _SyncScreenState extends State<SyncScreen> {
 
   @override
   void dispose() {
-    if (!sync.busy) sync.stop();
+    sync.stop();
     super.dispose();
   }
 
   Future<void> _connect(SyncPeer peer) async {
-    final code = await _askCode(context, peer.name);
+    // Paired: no code needed.
+    final paired = sync.isPaired(peer);
+    final code = paired ? '' : await _askCode(context, peer.name);
     if (code == null || !mounted) return;
     try {
-      final summary = await sync.syncWith(peer, code);
+      final summary = paired
+          ? await sync.syncNow(peer)
+          : await sync.syncWith(peer, code);
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('Listo: ${summary.text}')));
@@ -73,10 +77,34 @@ class _SyncScreenState extends State<SyncScreen> {
     );
   }
 
+  Future<void> _forget(SyncPair pair) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text('¿Olvidar ${pair.name}?'),
+        content: const Text(
+          'Dejarán de sincronizarse solos. Para volver a emparejarlos, '
+          'sincroniza otra vez con el código.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(d, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(d, true),
+            child: const Text('Olvidar'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) await sync.forget(pair.id);
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: sync,
+      listenable: Listenable.merge([sync, settings]),
       builder: (context, _) {
         final theme = Theme.of(context);
         final scheme = theme.colorScheme;
@@ -90,7 +118,9 @@ class _SyncScreenState extends State<SyncScreen> {
                 'Abre esta pantalla en los dos dispositivos, conectados a la misma Wi-Fi. '
                 'Toca el otro dispositivo cuando aparezca y escribe el código que muestra. '
                 'Se copian en los dos sentidos las canciones que falten (con portadas, letras y espectro), '
-                'las listas y las favoritas. No se borra nada.',
+                'las listas y las favoritas. Nunca se borra nada en el otro.\n\n'
+                'Esa primera vez los deja emparejados: desde entonces se sincronizan solos '
+                'cuando los dos tienen Sonda abierta en la misma Wi-Fi, sin código.',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: scheme.onSurfaceVariant,
                 ),
@@ -137,6 +167,8 @@ class _SyncScreenState extends State<SyncScreen> {
                   ),
                 ),
               ),
+              const SizedBox(height: 12),
+              _AutoSyncCard(onForget: _forget),
               const SizedBox(height: 20),
               if (progress != null) ...[
                 Text(progress.label, style: theme.textTheme.titleSmall),
@@ -211,7 +243,11 @@ class _SyncScreenState extends State<SyncScreen> {
                           : Icons.smartphone_rounded,
                     ),
                     title: Text(peer.name),
-                    subtitle: Text(peer.address),
+                    subtitle: Text(
+                      sync.isPaired(peer)
+                          ? 'Emparejado · toca para sincronizar ahora'
+                          : peer.address,
+                    ),
                     trailing: const Icon(Icons.sync_rounded),
                     enabled: progress == null,
                     onTap: () => _connect(peer),
@@ -227,6 +263,61 @@ class _SyncScreenState extends State<SyncScreen> {
           ),
         );
       },
+    );
+  }
+}
+
+/// The switch for the automatic sync and the paired devices.
+class _AutoSyncCard extends StatelessWidget {
+  const _AutoSyncCard({required this.onForget});
+  final Future<void> Function(SyncPair pair) onForget;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final pairs = sync.pairs;
+    final nearby = {for (final peer in sync.peers) ?peer.id};
+    return Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SwitchListTile(
+            secondary: const Icon(Icons.sync_lock_rounded),
+            title: const Text('Sincronizar sola en la misma Wi-Fi'),
+            subtitle: Text(
+              pairs.isEmpty
+                  ? 'Cuando sincronices una vez con otro dispositivo quedará emparejado.'
+                  : 'Con los emparejados, en cuanto los dos tengan Sonda abierta '
+                        '(en el móvil, en pantalla). Lo que borres aquí no vuelve.',
+            ),
+            value: settings.autoSync,
+            onChanged: (v) {
+              settings.autoSync = v;
+              sync.refreshAuto();
+            },
+          ),
+          for (final pair in pairs)
+            ListTile(
+              leading: Icon(
+                pair.name.startsWith('PC')
+                    ? Icons.computer_rounded
+                    : Icons.smartphone_rounded,
+              ),
+              title: Text(pair.name),
+              subtitle: Text(
+                nearby.contains(pair.id)
+                    ? 'Emparejado · en esta Wi-Fi ahora'
+                    : 'Emparejado',
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              ),
+              trailing: TextButton(
+                onPressed: () => onForget(pair),
+                child: const Text('Olvidar'),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

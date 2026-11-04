@@ -11,6 +11,9 @@ import 'widgets/video_backdrop.dart';
 /// The app's Navigator, for what lives above it (the fusion notice).
 final appNavigator = GlobalKey<NavigatorState>();
 
+/// For notices that come from no screen (an automatic Wi-Fi sync).
+final appMessenger = GlobalKey<ScaffoldMessengerState>();
+
 class MusicApp extends StatelessWidget {
   const MusicApp({super.key, this.showSplash = false});
   final bool showSplash;
@@ -29,6 +32,7 @@ class MusicApp extends StatelessWidget {
         return MaterialApp(
           title: 'Sonda',
           navigatorKey: appNavigator,
+          scaffoldMessengerKey: appMessenger,
           navigatorObservers: [coverWatcher],
           debugShowCheckedModeBanner: false,
           themeMode: settings.themeMode,

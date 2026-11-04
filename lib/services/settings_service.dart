@@ -1,8 +1,11 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/song.dart';
 import '../test_mode.dart';
+import 'sync_pairs.dart';
 
 enum SortMode { recientes, titulo, artista, masEscuchadas }
 
@@ -16,7 +19,7 @@ extension SortModeLabel on SortMode {
 }
 
 /// Persistent user preferences. Small and synchronous after [load].
-class SettingsService extends ChangeNotifier {
+class SettingsService extends ChangeNotifier implements SyncStore {
   late SharedPreferences _prefs;
 
   Future<void> load() async {
@@ -275,6 +278,42 @@ class SettingsService extends ChangeNotifier {
   /// The big cover moves with the music; videos loop their best 8 s.
   bool get livingCovers => _prefs.getBool('livingCovers') ?? true;
   set livingCovers(bool v) => _set(() => _prefs.setBool('livingCovers', v));
+
+  /// This device's id for the Wi-Fi sync (made the first time).
+  @override
+  String get syncDeviceId {
+    var id = _prefs.getString('syncDeviceId');
+    if (id == null) {
+      id = randomHex(8);
+      _prefs.setString('syncDeviceId', id);
+    }
+    return id;
+  }
+
+  /// Devices paired by one sync with their code.
+  @override
+  List<SyncPair> get syncPairs => [
+    for (final raw in _prefs.getStringList('syncPairs') ?? const <String>[])
+      ?_pair(raw),
+  ];
+  @override
+  set syncPairs(List<SyncPair> v) => _set(
+    () => _prefs.setStringList('syncPairs', [
+      for (final pair in v) jsonEncode(pair.toJson()),
+    ]),
+  );
+
+  static SyncPair? _pair(String raw) {
+    try {
+      return SyncPair.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  bool get autoSync => _prefs.getBool('autoSync') ?? true;
+  set autoSync(bool v) => _set(() => _prefs.setBool('autoSync', v));
 
   String? get lastSeenVersion => _prefs.getString('lastSeenVersion');
   set lastSeenVersion(String v) => _prefs.setString('lastSeenVersion', v);
