@@ -310,6 +310,7 @@ class SoundService extends ChangeNotifier {
   void attachMpv(mk.Player player) {
     _mpv.removeWhere(_isDisposed);
     _mpv.add(player);
+    if (exclusive) unawaited(_setExclusive(player, true));
     unawaited(_setAf(player, _lastAf ?? _eqOnlyGraph()));
     if (_lastAf == null && (realceOn || spaceOn || eqActive || _boostDb > 0)) {
       unawaited(_apply());
@@ -319,6 +320,38 @@ class SoundService extends ChangeNotifier {
   static bool _isDisposed(mk.Player p) {
     final np = p.platform;
     return np is mk.NativePlayer && np.disposed;
+  }
+
+  // ------------------------------------------------- exclusive mode (PC)
+
+  /// Windows «Modo exclusivo»: the music goes to the sound card without
+  /// Windows' mixer (no resampling, no system effects). Only one player can
+  /// hold the card then, so there is no crossfade (see MusicHandler).
+  bool get exclusive => Platform.isWindows && settings.exclusiveAudio;
+
+  Future<void> setExclusive(bool on) async {
+    settings.exclusiveAudio = on;
+    notifyListeners();
+    _mpv.removeWhere(_isDisposed);
+    for (final p in List.of(_mpv)) {
+      await _setExclusive(p, on, reload: true);
+    }
+  }
+
+  Future<void> _setExclusive(
+    mk.Player player,
+    bool on, {
+    bool reload = false,
+  }) async {
+    final np = player.platform;
+    if (np is! mk.NativePlayer || np.disposed) return;
+    try {
+      await np.setProperty('audio-exclusive', on ? 'yes' : 'no');
+      // Reopens the sound card with the new mode (it may be playing).
+      if (reload) await np.command(['ao-reload']);
+    } catch (e) {
+      debugPrint('audio-exclusive (mpv) failed: $e');
+    }
   }
 
   String? _lastAf;

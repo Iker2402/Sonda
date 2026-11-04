@@ -6,6 +6,18 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.19.0': [
+    'Sin silencios entre canciones: con el fundido apagado, cada canción empieza en el instante exacto en que acaba la anterior, sin el pequeño hueco de antes. Los discos en directo y los que enlazan una canción con otra suenan seguidos, como deben.',
+    'Fundido más listo: empieza donde acaba de verdad la música (no al final de un silencio o de un final que ya no se oye), y la siguiente entra donde empieza su música. Las canciones seguidas de un mismo álbum se enlazan sin fundido y sin huecos.',
+    'El volumen uniforme respeta los álbumes: si escuchas un disco seguido, sus canciones mantienen las diferencias que les dio el artista (la balada sigue más suave que la canción fuerte de al lado). Se puede quitar en Ajustes › «Respetar los álbumes».',
+    'PC: arreglado un fallo por el que el ecualizador, el Realce, el sonido 360° y la subida de las canciones flojas podían no aplicarse al empezar una canción, que además entraba con un pequeño fundido.',
+    'Windows: «Modo exclusivo» en Ajustes. El sonido va directo a la tarjeta de sonido, sin pasar por el mezclador de Windows. Mientras suena Sonda, las demás apps no se oyen.',
+    'El vídeo de fondo gasta mucho menos: se dibuja a menor resolución, que con el difuminado se ve igual. Si lo quieres nítido, activa «Vídeo de fondo en alta resolución» en Ajustes.',
+    'Linux: el vídeo usa la tarjeta gráfica cuando el ordenador tiene una.',
+    'Guardar la biblioteca ya no provoca pequeños parones, aunque tengas muchas canciones.',
+    'Android: la descarga pesa mucho menos. Sonda.apk vale para casi todos los móviles; para uno muy antiguo (de 32 bits) está Sonda-32bits.apk.',
+    'Antes de publicarse, cada versión pasa ahora por un probador automático: se instala sola en un Android, en Windows y en Linux, importa canciones, las reproduce y recorre las pantallas.',
+  ],
   '1.18.1': [
     'Android: la música sigue sonando aunque otra app ponga sonido, como un vídeo de TikTok, YouTube o Instagram. Si pones música mientras suena un vídeo, se oyen los dos. Las llamadas la siguen pausando (y vuelve al colgar), y al desconectar los auriculares se para como siempre.',
     'Viene activado. Si prefieres lo de antes (que otra app pare la música), quítalo en Ajustes › «Seguir sonando con otras apps».',

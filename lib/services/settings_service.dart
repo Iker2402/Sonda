@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/song.dart';
+import '../test_mode.dart';
 
 enum SortMode { recientes, titulo, artista, masEscuchadas }
 
@@ -19,6 +20,8 @@ class SettingsService extends ChangeNotifier {
   late SharedPreferences _prefs;
 
   Future<void> load() async {
+    // The automatic tester keeps its preferences apart from the real ones.
+    if (sondaTestMode) SharedPreferences.setPrefix('flutter.prueba.');
     _prefs = await SharedPreferences.getInstance();
   }
 
@@ -68,6 +71,12 @@ class SettingsService extends ChangeNotifier {
   /// Animated background on the player screen (turn off to save battery).
   bool get animatedBackground => _prefs.getBool('animatedBg') ?? true;
   set animatedBackground(bool v) => _set(() => _prefs.setBool('animatedBg', v));
+
+  /// The video behind the menus at its full resolution. Off, it is drawn
+  /// smaller (same look under the blur, much less work for the PC).
+  bool get backdropHighRes => _prefs.getBool('backdropHighRes') ?? false;
+  set backdropHighRes(bool v) =>
+      _set(() => _prefs.setBool('backdropHighRes', v));
 
   /// How much the video behind the menus is blurred (0 = sharp).
   static const defaultBackdropBlur = 9.0;
@@ -119,6 +128,16 @@ class SettingsService extends ChangeNotifier {
   /// Level every song to the same loudness (measured when analysed).
   bool get normalizeVolume => _prefs.getBool('normalize') ?? true;
   set normalizeVolume(bool v) => _set(() => _prefs.setBool('normalize', v));
+
+  /// With «Volumen uniforme»: the songs of an album heard in a row keep
+  /// their differences (the ballad stays softer than the song before it).
+  bool get normalizeAlbums => _prefs.getBool('normalizeAlbums') ?? true;
+  set normalizeAlbums(bool v) =>
+      _set(() => _prefs.setBool('normalizeAlbums', v));
+
+  /// Windows: WASAPI exclusive mode (the sound card for Sonda alone).
+  bool get exclusiveAudio => _prefs.getBool('exclusiveAudio') ?? false;
+  set exclusiveAudio(bool v) => _set(() => _prefs.setBool('exclusiveAudio', v));
 
   bool get eqEnabled => _prefs.getBool('eqOn') ?? false;
   set eqEnabled(bool v) => _set(() => _prefs.setBool('eqOn', v));

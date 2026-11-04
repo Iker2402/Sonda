@@ -1,3 +1,5 @@
+import '../test_mode.dart';
+
 import 'dart:io';
 
 import 'package:desktop_drop/desktop_drop.dart';
@@ -42,7 +44,7 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     player.lastError.addListener(_showError);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) maybeShowWhatsNew(context);
+      if (mounted && !sondaTestMode) maybeShowWhatsNew(context);
     });
   }
 

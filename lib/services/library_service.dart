@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../models/song.dart';
+import '../test_mode.dart';
 import 'audio_quality.dart';
 import 'media_processing.dart';
 import 'metadata_cleaner.dart';
@@ -80,6 +81,12 @@ class LibraryService extends ChangeNotifier {
   Future<void> load() async {
     final base = await getApplicationSupportDirectory();
     root = Directory(p.join(base.path, 'Biblioteca'));
+    if (sondaTestMode) {
+      // The automatic tester starts every run from an empty library of its
+      // own, next to (never inside) the real one.
+      root = Directory(p.join(base.path, 'Biblioteca-prueba'));
+      if (await root.exists()) await root.delete(recursive: true);
+    }
     musicDir = Directory(p.join(root.path, 'musica'));
     coversDir = Directory(p.join(root.path, 'portadas'));
     lyricsDir = Directory(p.join(root.path, 'letras'));
@@ -91,7 +98,9 @@ class LibraryService extends ChangeNotifier {
     final f = _indexFile;
     if (await f.exists()) {
       try {
-        final data = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        // Parsed away from the screen's thread: a big library (and its
+        // listening log) would otherwise freeze the start for a moment.
+        final data = await _readIndexApart(f.path);
         for (final j in (data['songs'] as List? ?? const [])) {
           final s = Song.fromJson(j as Map<String, dynamic>);
           if (File(musicPath(s)).existsSync()) _songs[s.id] = s;
@@ -997,26 +1006,54 @@ class LibraryService extends ChangeNotifier {
     _saveTimer = Timer(const Duration(milliseconds: 600), saveNow);
   }
 
-  Future<void> saveNow() async {
+  /// The save in progress, so two never write the same file at once.
+  Future<void> _saving = Future.value();
+
+  Future<void> saveNow() {
     _saveTimer?.cancel();
-    final data = jsonEncode({
+    // Only the snapshot is taken here; turning it into text and writing it
+    // happen in another thread, so the screen never stutters on a save.
+    final snapshot = {
       'version': 1,
-      'songs': _songs.values.map((s) => s.toJson()).toList(),
-      'playlists': playlists.map((pl) => pl.toJson()).toList(),
+      'songs': [for (final s in _songs.values) s.toJson()],
+      'playlists': [for (final pl in playlists) pl.toJson()],
       'plays': [
         for (final e in plays) [e.id, e.at],
       ],
-    });
-    // Write to a temp file and rename: a crash never leaves a half-written index.
-    final tmp = File('${_indexFile.path}.tmp');
-    await tmp.writeAsString(data, flush: true);
-    await tmp.rename(_indexFile.path);
+    };
+    final path = _indexFile.path;
+    final next = _saving
+        .catchError((_) {})
+        .then((_) => _writeIndexApart(path, snapshot));
+    _saving = next;
+    return next;
   }
 
   void _deleteQuietly(String path) {
     File(path).delete().catchError((_) => File(path));
   }
 }
+
+// Top-level so the closures sent to the other isolate carry only these
+// arguments (a closure inside a method may drag `this` along, which cannot
+// be sent).
+
+/// Reads library.json in another isolate (see [LibraryService.load]).
+Future<Map<String, dynamic>> _readIndexApart(String path) =>
+    Isolate.run(() async {
+      final text = await File(path).readAsString();
+      return jsonDecode(text) as Map<String, dynamic>;
+    });
+
+/// Writes library.json in another isolate (see [LibraryService.saveNow]):
+/// to a temp file first and then renamed, so a crash never leaves a
+/// half-written index.
+Future<void> _writeIndexApart(String path, Map<String, Object> data) =>
+    Isolate.run(() async {
+      final tmp = File('$path.tmp');
+      await tmp.writeAsString(jsonEncode(data), flush: true);
+      await tmp.rename(path);
+    });
 
 // ------------------------------------------------------------------ sources
 

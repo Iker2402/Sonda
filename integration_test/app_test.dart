@@ -1,0 +1,227 @@
+// The automatic tester: the real app, on a real Android phone (an emulator)
+// and on Windows and Linux, in GitHub before each version is published.
+// It imports songs, plays them, goes through the main screens and checks the
+// things that broke before or are new. Any error on screen fails it.
+//
+//   flutter test integration_test/app_test.dart -d linux \
+//     --dart-define=SONDA_TEST=true
+//
+// SONDA_TEST gives it a library and preferences of its own (see
+// lib/test_mode.dart), so it never touches the real music.
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:sonda/app_state.dart';
+import 'package:sonda/main.dart' as app;
+import 'package:sonda/models/song.dart';
+import 'package:sonda/services/sound_service.dart';
+import 'package:sonda/test_mode.dart';
+import 'package:sonda/ui/settings_screen.dart';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('Sonda de principio a fin', (tester) async {
+    expect(
+      sondaTestMode,
+      isTrue,
+      reason: 'Hay que lanzarlo con --dart-define=SONDA_TEST=true',
+    );
+    await app.main(const []);
+    await _pumpFor(tester, const Duration(seconds: 3));
+    expect(find.text('Inicio'), findsWidgets);
+
+    // ------------------------------------------------------------ import
+    final dir = await Directory.systemTemp.createTemp('sonda-probador');
+    addTearDown(() => dir.delete(recursive: true).catchError((_) => dir));
+    final files = [
+      await _tone(dir, 'Banda Prueba - Uno.wav', 440, 4),
+      await _tone(dir, 'Banda Prueba - Dos.wav', 550, 4),
+      await _tone(dir, 'Banda Prueba - Tres.wav', 660, 4),
+      await _tone(dir, 'Otro Grupo - Suelta.wav', 330, 12),
+      await _tone(dir, 'Otro Grupo - Otra.wav', 495, 12),
+    ];
+    final result = await library.importPaths(files);
+    expect(result.added, 5, reason: 'importadas');
+    await _pumpFor(tester, const Duration(seconds: 1));
+    Song song(String title) =>
+        library.allSongs.firstWhere((s) => s.title == title);
+    final album = [song('Uno'), song('Dos'), song('Tres')];
+    for (final s in album) {
+      s.album = 'Disco de prueba';
+      library.update(s);
+    }
+    expect(song('Uno').artist, 'Banda Prueba');
+
+    // ------------------------------------- gapless: no crossfade at all
+    settings.crossfadeSeconds = 0;
+    final changes = <(String, Duration)>[];
+    final clock = Stopwatch();
+    void onSong() {
+      final s = player.currentSong.value;
+      if (s != null) changes.add((s.title, clock.elapsed));
+    }
+
+    player.currentSong.addListener(onSong);
+    clock.start();
+    await player.playSongs(album);
+    await _pumpUntil(
+      tester,
+      () => changes.any((c) => c.$1 == 'Tres'),
+      const Duration(seconds: 20),
+    );
+    final order = changes.map((c) => c.$1).toList();
+    expect(order.take(3), ['Uno', 'Dos', 'Tres'], reason: 'orden: $order');
+    final dos = changes.firstWhere((c) => c.$1 == 'Dos').$2;
+    final tres = changes.firstWhere((c) => c.$1 == 'Tres').$2;
+    // Each song lasts 4 s: the next one starts right then, not later.
+    expect(
+      (tres - dos).inMilliseconds,
+      inInclusiveRange(3300, 4900),
+      reason: 'de Dos a Tres sin huecos ($changes)',
+    );
+    expect(player.playing, isTrue);
+    await player.pause();
+    player.currentSong.removeListener(onSong);
+
+    // ------------------------------- album loudness («Respetar álbumes»)
+    settings.normalizeVolume = true;
+    settings.normalizeAlbums = true;
+    // The background analysis may measure them meanwhile: the checks use
+    // whatever loudness each song has at that moment.
+    for (final (t, db) in [('Uno', -10.0), ('Dos', -20.0), ('Tres', -15.0)]) {
+      library.update(song(t)..loudnessDb = db);
+    }
+    library.update(song('Suelta')..loudnessDb = -20);
+    await player.playSongs([song('Uno'), song('Dos'), song('Suelta')]);
+    await player.pause();
+    double own(Song s) => (-16 - s.loudnessDb!).clamp(-15.0, 12.0);
+    // One correction for the whole album, its own for the loose song.
+    expect(
+      player.normalizationDb(song('Uno')),
+      player.normalizationDb(song('Dos')),
+    );
+    expect(
+      player.normalizationDb(song('Suelta')),
+      closeTo(own(song('Suelta')), 0.01),
+    );
+    settings.normalizeAlbums = false;
+    expect(
+      player.normalizationDb(song('Uno')),
+      closeTo(own(song('Uno')), 0.01),
+    );
+    expect(
+      player.normalizationDb(song('Dos')),
+      closeTo(own(song('Dos')), 0.01),
+    );
+    settings.normalizeAlbums = true;
+
+    // ---------------------------------------------------- crossfade
+    // Different albums mix 3 s before the end (12 s songs: at about 9 s).
+    // On Windows the crossfade needs the shared sound output.
+    if (!sound.exclusive) {
+      settings.crossfadeSeconds = 3;
+      changes.clear();
+      player.currentSong.addListener(onSong);
+      clock
+        ..reset()
+        ..start();
+      await player.playSongs([song('Suelta'), song('Otra')]);
+      await _pumpUntil(
+        tester,
+        () => changes.any((c) => c.$1 == 'Otra'),
+        const Duration(seconds: 20),
+      );
+      final otra = changes.firstWhere((c) => c.$1 == 'Otra').$2;
+      expect(
+        otra.inMilliseconds,
+        inInclusiveRange(7500, 10800),
+        reason: 'el fundido empieza 3 s antes del final ($changes)',
+      );
+      player.currentSong.removeListener(onSong);
+      await _pumpFor(tester, const Duration(seconds: 4));
+      expect(player.playing, isTrue, reason: 'sigue sonando tras el fundido');
+      await player.pause();
+    }
+
+    // ------------------------------------------------- the main screens
+    for (final tab in ['Canciones', 'Listas', 'Inicio']) {
+      await tester.tap(find.text(tab).last);
+      await _pumpFor(tester, const Duration(seconds: 2));
+    }
+    expect(find.text('Uno'), findsWidgets, reason: 'Inicio muestra lo último');
+
+    await tester.tap(find.text('Ajustes').last);
+    await _pumpFor(tester, const Duration(seconds: 2));
+    final highRes = find.text('Vídeo de fondo en alta resolución');
+    await tester.scrollUntilVisible(
+      highRes,
+      300,
+      scrollable: find
+          .descendant(
+            of: find.byType(SettingsScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await _pumpFor(tester, const Duration(milliseconds: 500));
+    final before = settings.backdropHighRes;
+    await tester.tap(highRes);
+    await _pumpFor(tester, const Duration(seconds: 1));
+    expect(settings.backdropHighRes, !before, reason: 'el interruptor cambia');
+    settings.backdropHighRes = before;
+
+    // ------------------------------------------- the player screen
+    await tester.tap(find.text('Inicio').last);
+    await _pumpFor(tester, const Duration(seconds: 1));
+    await player.playSongs([song('Suelta')]);
+    await _pumpFor(tester, const Duration(seconds: 2));
+    expect(player.position, greaterThan(Duration.zero), reason: 'avanza');
+    await player.pause();
+
+    // Everything is saved to disk without stopping the screen.
+    await library.saveNow();
+    final index = File(p.join(library.root.path, 'library.json'));
+    expect(await index.exists(), isTrue);
+    expect(await index.length(), greaterThan(100));
+  });
+}
+
+/// Lets the app run for [d] (animations never settle, so no pumpAndSettle).
+Future<void> _pumpFor(WidgetTester tester, Duration d) async {
+  final end = DateTime.now().add(d);
+  while (DateTime.now().isBefore(end)) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<void> _pumpUntil(
+  WidgetTester tester,
+  bool Function() done,
+  Duration timeout,
+) async {
+  final end = DateTime.now().add(timeout);
+  while (!done() && DateTime.now().isBefore(end)) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// A WAV file with a plain tone (Sonda imports WAV like any other song).
+Future<String> _tone(Directory dir, String name, double hz, double secs) async {
+  const rate = 44100;
+  final n = (secs * rate).round();
+  final data = Float32List(n * 2);
+  for (var i = 0; i < n; i++) {
+    final v = 0.3 * sin(2 * pi * hz * i / rate);
+    data[i] = v; // one channel after the other
+    data[n + i] = v;
+  }
+  final path = p.join(dir.path, name);
+  await File(path).writeAsBytes(SoundService.floatWav(data, 2, rate));
+  return path;
+}

@@ -102,12 +102,24 @@ jobs:
           keyPassword=$KEYSTORE_PASSWORD
           PROPS
       - run: flutter pub get
-      - run: flutter build apk --release
-      - run: mv build/app/outputs/flutter-apk/app-release.apk Sonda.apk
+      # Un apk por tipo de procesador, en vez de uno con todos: unas tres
+      # veces más pequeño. Sonda.apk es el de casi todos los móviles (64
+      # bits); Sonda-32bits.apk, el de los muy antiguos. Mismo número de
+      # versión que pubspec.yaml, para que se sigan instalando encima.
+      - run: >-
+          flutter build apk --release --split-per-abi
+          --target-platform android-arm,android-arm64
+          -P force-version-code-ignoring-abi=true
+      - run: |
+          mv build/app/outputs/flutter-apk/app-arm64-v8a-release.apk Sonda.apk
+          mv build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk Sonda-32bits.apk
+          ls -la Sonda.apk Sonda-32bits.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Sonda-android
-          path: Sonda.apk
+          path: |
+            Sonda.apk
+            Sonda-32bits.apk
 
   windows:
     name: EXE Windows
@@ -153,10 +165,16 @@ jobs:
           New-Item -ItemType Directory -Force build/windows/x64 | Out-Null
           Copy-Item $env:LIBMPV_ARCHIVE build/windows/x64/
       - run: flutter build windows --release
-      - name: Comprobar que libmpv puede con el sonido 360° y el Realce
+      - name: Comprobar que libmpv puede con el sonido 360°, el Realce y enlazar canciones sin huecos
         env:
           SONDA_LIBMPV: build/windows/x64/runner/Release/libmpv-2.dll
-        run: flutter test test/libmpv_test.dart
+        run: flutter test test/libmpv_test.dart test/gapless_test.dart
+      # El probador automático: la app de verdad importa canciones, las
+      # reproduce (sin huecos, con fundido), recorre las pantallas y falla
+      # si algo da error. Sin tarjeta de sonido: en modo prueba suena a una
+      # salida muda (lib/test_mode.dart).
+      - name: Probador automático (Windows)
+        run: flutter test integration_test/app_test.dart -d windows --dart-define=SONDA_TEST=true
       # La Fusión separa voz y música con las DLL que van en el exe y el
       # modelo de alta calidad (el que usa el PC por defecto).
       - name: Caché del modelo de separación de alta calidad
@@ -253,10 +271,48 @@ jobs:
           ./Sonda-Linux.AppImage --appimage-extract > /dev/null
           test -f squashfs-root/usr/lib/libmpv.so
           LD_LIBRARY_PATH=squashfs-root/usr/lib ldd squashfs-root/usr/lib/libmpv.so | (! grep "not found")
+      - name: Probador automático (Linux)
+        run: |
+          sudo apt-get install -y xvfb
+          xvfb-run -a flutter test integration_test/app_test.dart -d linux --dart-define=SONDA_TEST=true
       - uses: actions/upload-artifact@v4
         with:
           name: Sonda-linux
           path: Sonda-Linux.AppImage
+
+  # El probador automático en un móvil Android de verdad (un emulador con
+  # Android 14): misma prueba que en Windows y Linux.
+  probador-android:
+    name: Probador automático (Android)
+    needs: test
+    if: github.event_name != 'workflow_dispatch' || inputs.plataformas != 'Mac e iPhone'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Activar la aceleración del emulador (KVM)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Probador automático (Android 14)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: flutter test integration_test/app_test.dart --dart-define=SONDA_TEST=true
 
   # Mac e iPhone, solo a mano (Actions › Compilar app › Run workflow): los
   # minutos de macOS cuentan x10 en un repositorio privado. Sin cuenta de
@@ -349,7 +405,7 @@ jobs:
   release:
     name: Publicar versión
     if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && needs.android.outputs.signed == 'true'))
-    needs: [android, windows, linux]
+    needs: [android, windows, linux, probador-android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -369,11 +425,12 @@ jobs:
           target_commitish: ${{ github.sha }}
           body: |
             Descargas directas:
-            - Android: Sonda.apk
+            - Android: Sonda.apk (Sonda-32bits.apk solo para móviles muy antiguos, de 32 bits)
             - Windows: Sonda-Setup.exe (instalador) o Sonda-portable.zip
             - Linux: Sonda-Linux.AppImage (darle permiso de ejecución y abrirlo)
           files: |
             Sonda.apk
+            Sonda-32bits.apk
             Sonda-Setup.exe
             Sonda-portable.zip
             Sonda-Linux.AppImage

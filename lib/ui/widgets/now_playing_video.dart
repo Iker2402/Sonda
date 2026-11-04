@@ -15,8 +15,12 @@ class NowPlayingVideo extends StatefulWidget {
     super.key,
     required this.song,
     this.decorative = false,
+    this.lowRes = false,
   });
   final Song song;
+
+  /// Drawn small (the blurred background), see [VideoBackend.open].
+  final bool lowRes;
 
   /// Background use: no soft edges, no tap, just the picture (cover-fit).
   final bool decorative;
@@ -39,7 +43,7 @@ class _NowPlayingVideoState extends State<NowPlayingVideo> {
   @override
   void didUpdateWidget(NowPlayingVideo old) {
     super.didUpdateWidget(old);
-    if (old.song.id != widget.song.id) {
+    if (old.song.id != widget.song.id || old.lowRes != widget.lowRes) {
       _close();
       _open();
     }
@@ -55,6 +59,7 @@ class _NowPlayingVideoState extends State<NowPlayingVideo> {
         volume: 0,
         play: player.playing,
         silent: true,
+        lowRes: widget.lowRes,
       );
       if (!mounted || _backend != b) {
         b.dispose();

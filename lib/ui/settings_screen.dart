@@ -61,6 +61,22 @@ class SettingsScreen extends StatelessWidget {
                 'Todas las canciones suenan igual de fuerte: baja las que están muy altas y sube las flojas (sin distorsionar).',
               ),
             ),
+            SwitchListTile(
+              secondary: const Icon(Icons.album_outlined),
+              value: settings.normalizeAlbums,
+              onChanged: settings.normalizeVolume
+                  ? (v) {
+                      settings.normalizeAlbums = v;
+                      player.setNormalize(true);
+                    }
+                  : null,
+              title: const Text('Respetar los álbumes'),
+              subtitle: const Text(
+                'Si escuchas un disco seguido, sus canciones mantienen las '
+                'diferencias que les dio el artista: la balada sigue más '
+                'suave que la canción fuerte de al lado.',
+              ),
+            ),
             ListTile(
               leading: const Icon(Icons.equalizer_rounded),
               title: const Text('Ecualizador'),
@@ -75,10 +91,18 @@ class SettingsScreen extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.join_inner_rounded),
               title: const Text('Fundido entre canciones'),
+              enabled: !sound.exclusive,
               subtitle: Text(
-                cf == 0
-                    ? 'Desactivado: una canción empieza al acabar la otra'
-                    : 'El final de cada canción se mezcla ${cf.toStringAsFixed(0)} s con la siguiente',
+                sound.exclusive
+                    ? 'No disponible con el modo exclusivo: las canciones se '
+                          'enlazan sin ningún hueco'
+                    : cf == 0
+                    ? 'Desactivado: cada canción empieza justo donde acaba la '
+                          'otra, sin silencios entre medias'
+                    : 'El final de cada canción se mezcla '
+                          '${cf.toStringAsFixed(0)} s con la siguiente, desde '
+                          'donde acaba de verdad su música. Las de un mismo '
+                          'álbum se enlazan sin fundido ni huecos.',
               ),
             ),
             Padding(
@@ -89,15 +113,32 @@ class SettingsScreen extends StatelessWidget {
                 max: 12,
                 divisions: 12,
                 label: cf == 0 ? 'Off' : '${cf.toStringAsFixed(0)} s',
-                onChanged: (v) => settings.crossfadeSeconds = v,
+                onChanged: sound.exclusive
+                    ? null
+                    : (v) => settings.crossfadeSeconds = v,
               ),
             ),
             SwitchListTile(
               secondary: const Icon(Icons.skip_next_outlined),
               title: const Text('Fundir también al saltar'),
               value: settings.crossfadeOnSkip,
-              onChanged: cf == 0 ? null : (v) => settings.crossfadeOnSkip = v,
+              onChanged: cf == 0 || sound.exclusive
+                  ? null
+                  : (v) => settings.crossfadeOnSkip = v,
             ),
+            if (Platform.isWindows)
+              SwitchListTile(
+                secondary: const Icon(Icons.speaker_outlined),
+                title: const Text('Modo exclusivo'),
+                subtitle: const Text(
+                  'El sonido va directo a la tarjeta de sonido, sin pasar por '
+                  'el mezclador de Windows: llega tal cual, sin cambios de '
+                  'frecuencia ni efectos del sistema. Mientras suena Sonda, '
+                  'las demás apps no se oyen y no hay fundido entre canciones.',
+                ),
+                value: settings.exclusiveAudio,
+                onChanged: sound.setExclusive,
+              ),
             if (Platform.isAndroid)
               SwitchListTile(
                 secondary: const Icon(Icons.graphic_eq_rounded),
@@ -920,6 +961,20 @@ class _BackdropBlurTile extends StatelessWidget {
             label: blur == 0 ? 'Nítido' : '$percent %',
             onChanged: enabled ? (v) => settings.backdropBlur = v : null,
           ),
+        ),
+        SwitchListTile(
+          secondary: const Icon(Icons.high_quality_outlined),
+          title: const Text('Vídeo de fondo en alta resolución'),
+          subtitle: Text(
+            settings.backdropHighRes
+                ? 'Con todo detalle, también sin difuminar. Gasta más '
+                      'batería y tarjeta gráfica.'
+                : 'Desactivado se dibuja a menor resolución: con el '
+                      'difuminado se ve igual y gasta mucho menos. Actívalo '
+                      'si lo quieres nítido.',
+          ),
+          value: settings.backdropHighRes,
+          onChanged: enabled ? (v) => settings.backdropHighRes = v : null,
         ),
       ],
     );
