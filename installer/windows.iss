@@ -35,3 +35,6 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\sonda.exe"; Tasks: desktopico
 
 [Run]
 Filename: "{app}\sonda.exe"; Description: "Abrir {#AppName}"; Flags: nowait postinstall skipifsilent
+; Updated from Sonda itself (Ajustes › Buscar actualizaciones, /SILENT):
+; it opens again by itself when the install ends.
+Filename: "{app}\sonda.exe"; Flags: nowait; Check: WizardSilent

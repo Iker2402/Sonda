@@ -17,6 +17,7 @@ import 'error_details.dart';
 import 'whats_new.dart';
 import 'widgets/lrclib_button.dart';
 import 'widgets/online_tags_tile.dart';
+import 'widgets/update_tiles.dart';
 import '../services/power.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -348,6 +349,7 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ),
             ),
+            const UpdateTiles(),
             ListTile(
               leading: const Icon(Icons.auto_awesome_outlined),
               title: const Text('Novedades'),

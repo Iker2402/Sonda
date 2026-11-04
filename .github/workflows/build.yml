@@ -429,6 +429,10 @@ jobs:
           v=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//' | tr -d '[:space:]')
           echo "tag=v$v" >> "$GITHUB_OUTPUT"
           echo "num=$v" >> "$GITHUB_OUTPUT"
+      # Las novedades de la versión (las mismas que enseña la app) y las
+      # descargas. La ventana de actualizar de Sonda muestra las novedades.
+      - name: Texto de la versión
+        run: python3 tool/release_notes.py "${{ steps.ver.outputs.num }}" > notas-version.md
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
@@ -437,11 +441,7 @@ jobs:
           tag_name: ${{ steps.ver.outputs.tag }}
           name: Sonda ${{ steps.ver.outputs.num }}
           target_commitish: ${{ github.sha }}
-          body: |
-            Descargas directas:
-            - Android: Sonda.apk (Sonda-32bits.apk solo para móviles muy antiguos, de 32 bits)
-            - Windows: Sonda-Setup.exe (instalador) o Sonda-portable.zip
-            - Linux: Sonda-Linux.AppImage (darle permiso de ejecución y abrirlo)
+          body_path: notas-version.md
           files: |
             Sonda.apk
             Sonda-32bits.apk

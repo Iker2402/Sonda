@@ -315,6 +315,22 @@ class SettingsService extends ChangeNotifier implements SyncStore {
   bool get autoSync => _prefs.getBool('autoSync') ?? true;
   set autoSync(bool v) => _set(() => _prefs.setBool('autoSync', v));
 
+  /// GitHub key (read-only, this repository only) for the updates. Never
+  /// shown again in full, never sent anywhere but api.github.com.
+  String get githubToken => _prefs.getString('githubToken') ?? '';
+  set githubToken(String v) => _set(
+    () => v.trim().isEmpty
+        ? _prefs.remove('githubToken')
+        : _prefs.setString('githubToken', v.trim()),
+  );
+
+  /// Look for a new version by itself (at most twice a day).
+  bool get updateCheck => _prefs.getBool('updateCheck') ?? true;
+  set updateCheck(bool v) => _set(() => _prefs.setBool('updateCheck', v));
+
+  int get lastUpdateCheck => _prefs.getInt('lastUpdateCheck') ?? 0;
+  set lastUpdateCheck(int v) => _prefs.setInt('lastUpdateCheck', v);
+
   String? get lastSeenVersion => _prefs.getString('lastSeenVersion');
   set lastSeenVersion(String v) => _prefs.setString('lastSeenVersion', v);
 

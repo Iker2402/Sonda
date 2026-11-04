@@ -20,6 +20,29 @@ import java.util.concurrent.Executors
 
 // AudioServiceActivity keeps the Flutter engine alive for background playback.
 class MainActivity : AudioServiceActivity() {
+    private fun installApk(apk: java.io.File) {
+        val installer = packageManager.packageInstaller
+        val params = android.content.pm.PackageInstaller.SessionParams(
+            android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL
+        )
+        params.setAppPackageName(packageName)
+        val id = installer.createSession(params)
+        installer.openSession(id).use { session ->
+            apk.inputStream().use { input ->
+                session.openWrite("sonda.apk", 0, apk.length()).use { out ->
+                    input.copyTo(out)
+                    session.fsync(out)
+                }
+            }
+            val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0)
+            val pending = android.app.PendingIntent.getBroadcast(
+                this, id, Intent(this, InstallReceiver::class.java), flags
+            )
+            session.commit(pending.intentSender)
+        }
+    }
+
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -172,6 +195,40 @@ class MainActivity : AudioServiceActivity() {
                         mainHandler.post { result.success(frames) }
                     } catch (e: Exception) {
                         mainHandler.post { result.error("frames", e.message, null) }
+                    }
+                }
+            }
+        // Updates: hands the downloaded apk to Android's installer, which
+        // asks the person to confirm (see InstallReceiver).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/update")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "install") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val path = call.argument<String>("path")
+                if (path == null) {
+                    result.error("install", "no path", null)
+                    return@setMethodCallHandler
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    !packageManager.canRequestPackageInstalls()
+                ) {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                    result.success("permission")
+                    return@setMethodCallHandler
+                }
+                executor.execute {
+                    try {
+                        installApk(java.io.File(path))
+                        mainHandler.post { result.success("started") }
+                    } catch (e: Exception) {
+                        mainHandler.post { result.error("install", e.message, null) }
                     }
                 }
             }

@@ -26,6 +26,7 @@ import 'test_mode.dart';
 import 'ui/app.dart';
 import 'ui/widgets/entrance.dart';
 import 'ui/widgets/sonda_logo.dart';
+import 'ui/widgets/update_tiles.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -120,6 +121,13 @@ Future<void> main(List<String> args) async {
 
     AppLifecycleListener(onStateChange: (_) => autoSync());
     _whenVisible(const Duration(seconds: 6), autoSync);
+  }
+  // A new version in GitHub (only with the key set in Ajustes).
+  if (!sondaTestMode) {
+    _whenVisible(
+      const Duration(seconds: 30),
+      () => unawaited(updateState.checkByItself()),
+    );
   }
 
   final splash = settings.splashEnabled && !sondaTestMode;
