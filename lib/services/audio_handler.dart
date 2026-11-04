@@ -61,7 +61,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
 
   // The sound chain (equalizer, Realce, 360°) is inside each native player
   // (see SoundService), so the players need nothing special here.
-  late final List<AudioPlayer> _players = [AudioPlayer(), AudioPlayer()];
+  late final List<AudioPlayer> _players = [_newPlayer(), _newPlayer()];
   final List<List<StreamSubscription<dynamic>>> _subs = [[], []];
   int _active = 0;
   AudioPlayer get _player => _players[_active];
@@ -266,18 +266,141 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
 
   // ------------------------------------------------------------- setup
 
+  /// On Android, Sonda itself decides when to ask for audio focus and what
+  /// other apps' sound does to the music (see «Other apps' sound» below).
+  static AudioPlayer _newPlayer() => AudioPlayer(
+    handleInterruptions: !Platform.isAndroid,
+    handleAudioSessionActivation: !Platform.isAndroid,
+  );
+
   Future<void> _initSession() async {
     try {
       final session = await AudioSession.instance;
       await session.configure(const AudioSessionConfiguration.music());
-      // Headphones unplugged / Bluetooth disconnected: pause, like Spotify.
-      session.becomingNoisyEventStream.listen((_) => pause());
+      if (Platform.isAndroid) {
+        _session = session;
+        session.interruptionEventStream.listen(_onInterruption);
+        // Unplugged headphones and calls come from Sonda's own watcher
+        // (AudioWatch.kt): Android only tells the app that holds audio
+        // focus, and with «Seguir sonando con otras apps» Sonda holds none.
+        const MethodChannel('sonda/audio').setMethodCallHandler((call) async {
+          switch (call.method) {
+            case 'noisy':
+              // Headphones unplugged / Bluetooth disconnected: pause.
+              if (_player.playing) await pause();
+            case 'call':
+              _onCall(call.arguments == true);
+          }
+        });
+        _applyFocusMode();
+      } else {
+        // Headphones unplugged / Bluetooth disconnected: pause, like Spotify.
+        session.becomingNoisyEventStream.listen((_) => pause());
+      }
     } catch (e) {
       debugPrint('Audio session error: $e');
     }
   }
 
+  // ---------------------------------------------------- other apps' sound
+
+  /// Android only, once the audio session is ready.
+  AudioSession? _session;
+  bool _hasFocus = false;
+
+  /// Paused by a call (or, holding audio focus, by a voice message or the
+  /// like): the music plays again when it ends.
+  bool _interrupted = false;
+  bool _inCall = false;
+
+  /// «Seguir sonando con otras apps»: Sonda never asks for audio focus, so
+  /// a video in another app neither pauses it nor is paused by it, and
+  /// Android 12+ does not fade it out when that app starts (it only does
+  /// that to the app that holds the focus).
+  bool get _mixing => settings.mixWithOthers;
+
+  /// The music started: asks for audio focus (other apps pause), unless it
+  /// plays alongside them.
+  Future<void> _takeFocus() async {
+    final s = _session;
+    if (s == null || _mixing || _hasFocus) return;
+    _hasFocus = true;
+    var ok = false;
+    try {
+      ok = await s.setActive(true);
+    } catch (e) {
+      debugPrint('Audio focus error: $e');
+    }
+    if (!ok) {
+      // Android refuses it during a call: no music then, as always.
+      _hasFocus = false;
+      if (_player.playing) await pause();
+    }
+  }
+
+  /// The setting may have changed: gives the focus back, or takes it if
+  /// the music is playing.
+  void _applyFocusMode() {
+    final s = _session;
+    if (s == null) return;
+    if (_mixing) {
+      if (!_hasFocus) return;
+      _hasFocus = false;
+      s.setActive(false).catchError((_) => false);
+    } else if (_player.playing) {
+      unawaited(_takeFocus());
+    }
+  }
+
+  /// Another app's sound while Sonda holds audio focus (so only without
+  /// «Seguir sonando con otras apps»): what just_audio used to do.
+  void _onInterruption(AudioInterruptionEvent e) {
+    if (_mixing) return;
+    if (e.begin) {
+      switch (e.type) {
+        case AudioInterruptionType.duck:
+          // Android lowers the music itself (navigation, a notification).
+          _interrupted = false;
+        case AudioInterruptionType.pause:
+          // A call, a voice message…: back when it ends.
+          if (_player.playing) {
+            unawaited(pause());
+            _interrupted = true;
+          }
+        case AudioInterruptionType.unknown:
+          // Another app took the sound for good. Android takes the focus
+          // away (audio_session gives it up).
+          _hasFocus = false;
+          _interrupted = false;
+          if (_player.playing) unawaited(pause());
+      }
+    } else {
+      if (e.type == AudioInterruptionType.pause && _interrupted) {
+        unawaited(play());
+      }
+      _interrupted = false;
+    }
+  }
+
+  /// A phone or video call starts or ends (from AudioWatch). Only needed
+  /// without audio focus: with it, Android already pauses the music.
+  void _onCall(bool inCall) {
+    if (inCall == _inCall) return;
+    _inCall = inCall;
+    if (!_mixing) return;
+    if (inCall) {
+      if (_player.playing) {
+        unawaited(pause());
+        _interrupted = true;
+      }
+    } else {
+      if (_interrupted) unawaited(play());
+      _interrupted = false;
+    }
+  }
+
   void _applySettings() {
+    _applyFocusMode();
     _scheduleCrossfade();
     if (!kIsWeb && Platform.isAndroid) {
       for (final p in _players) {
@@ -303,8 +426,13 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
           if (current()) _handleError(e, startAt: p.position);
         },
       ),
-      p.playingStream.listen((_) {
+      p.playingStream.listen((playing) {
         if (!current()) return;
+        if (playing) {
+          // Playing again (also by hand): nothing left to resume later.
+          _interrupted = false;
+          unawaited(_takeFocus());
+        }
         _broadcast();
         _wakeTicker();
         _scheduleCrossfade();
@@ -347,7 +475,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
       for (final sub in _subs[i]) {
         unawaited(sub.cancel());
       }
-      _players[i] = AudioPlayer();
+      _players[i] = _newPlayer();
       _listen(i);
     }
     _applySettings();

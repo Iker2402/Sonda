@@ -87,6 +87,11 @@ class SettingsService extends ChangeNotifier {
   bool get skipSilence => _prefs.getBool('skipSilence') ?? false;
   set skipSilence(bool v) => _set(() => _prefs.setBool('skipSilence', v));
 
+  /// Android only: the music goes on when another app plays sound (a video
+  /// in TikTok, YouTube…), instead of pausing. Calls still pause it.
+  bool get mixWithOthers => _prefs.getBool('mixWithOthers') ?? true;
+  set mixWithOthers(bool v) => _set(() => _prefs.setBool('mixWithOthers', v));
+
   SortMode get sortMode =>
       SortMode.values
           .where((m) => m.name == _prefs.getString('sortMode'))
