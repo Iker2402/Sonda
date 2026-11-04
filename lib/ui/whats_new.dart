@@ -6,6 +6,12 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.20.0': [
+    'Datos y portadas desde internet: a las canciones sin álbum, año, género o portada se les completa lo que falta con MusicBrainz (gratis y abierto). Solo rellena lo vacío, nunca cambia lo que ya tienen. Se hace solo cuando hay internet (en el móvil, solo con wifi) y se puede quitar en Ajustes › Biblioteca. En cada canción, «Completar con internet» lo hace al momento.',
+    'Canciones repetidas: en Ajustes › Biblioteca, Sonda encuentra la misma canción guardada dos veces (aunque se llamen un poco distinto, como «(Remastered)» o «(Video Oficial)») y te recomienda la copia con mejor calidad. Al juntarlas no pierdes escuchas, favoritos, letras ni su sitio en tus listas. Las versiones en directo, remezclas y acústicas no cuentan como repetidas.',
+    'Trae tus listas de Spotify: en Listas, el botón nuevo lee la descarga de datos de Spotify (o un .csv de Exportify, TuneMyMusic y similares), crea las mismas listas con las canciones que ya tienes y te dice cuáles te faltan. Puedes copiar esa lista de las que faltan.',
+    'Portadas vivas: en el reproductor, la portada flota, le cruza la luz y late con el bajo de la canción. Las canciones con vídeo repiten sin sonido sus mejores 8 segundos. Se quita en Ajustes › Apariencia.',
+  ],
   '1.19.0': [
     'Sin silencios entre canciones: con el fundido apagado, cada canción empieza en el instante exacto en que acaba la anterior, sin el pequeño hueco de antes. Los discos en directo y los que enlazan una canción con otra suenan seguidos, como deben.',
     'Fundido más listo: empieza donde acaba de verdad la música (no al final de un silencio o de un final que ya no se oye), y la siguiente entra donde empieza su música. Las canciones seguidas de un mismo álbum se enlazan sin fundido y sin huecos.',

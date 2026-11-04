@@ -345,6 +345,7 @@ class LibraryService extends ChangeNotifier {
     _scheduleSave();
     notifyListeners();
     scheduleAnalysis();
+    if (result.added > 0) onSongsAdded?.call();
     return result;
   }
 
@@ -664,6 +665,9 @@ class LibraryService extends ChangeNotifier {
   /// Lets the player refresh the notification artwork after a new cover.
   void Function(Song song)? onCoverChanged;
 
+  /// After an import (MusicBrainz fills in what the new songs lack).
+  VoidCallback? onSongsAdded;
+
   // ---------------------------------------------------------------- edits
 
   void update(Song s) {
@@ -908,6 +912,56 @@ class LibraryService extends ChangeNotifier {
     ]) {
       if (path != null) _deleteQuietly(path);
     }
+  }
+
+  /// Leaves only [keep] of a song kept several times: it takes the plays,
+  /// the favourite, the lyrics, the cover and the data it lacks from the
+  /// [others], and their place in every playlist. Then the others go.
+  Future<void> mergeDuplicates(Song keep, List<Song> others) async {
+    for (final o in others) {
+      if (o.id == keep.id || !_songs.containsKey(o.id)) continue;
+      keep.favorite = keep.favorite || o.favorite;
+      keep.playCount += o.playCount;
+      keep.lastPlayedAt = max(keep.lastPlayedAt, o.lastPlayedAt);
+      if (keep.album.trim().isEmpty && o.album.trim().isNotEmpty) {
+        keep.album = o.album;
+      }
+      if (keep.artist == unknownArtist && o.artist != unknownArtist) {
+        keep.artist = o.artist;
+      }
+      keep.year ??= o.year;
+      if ((keep.genre ?? '').trim().isEmpty) keep.genre = o.genre;
+      if ((keep.description ?? '').trim().isEmpty) {
+        keep.description = o.description;
+      }
+      if (keep.lyricsFile == null && o.lyricsFile != null) {
+        final text = await readLyrics(o);
+        if (text != null && text.trim().isNotEmpty) {
+          await saveLyrics(keep, text);
+        }
+      }
+      final cover = coverPath(o);
+      if (keep.coverFile == null && cover != null) {
+        try {
+          await setCoverFromBytes(keep, await File(cover).readAsBytes());
+        } catch (_) {}
+      }
+      for (final pl in playlists) {
+        for (var i = 0; i < pl.songIds.length; i++) {
+          if (pl.songIds[i] != o.id) continue;
+          if (pl.songIds.contains(keep.id)) {
+            pl.songIds.removeAt(i--);
+          } else {
+            pl.songIds[i] = keep.id;
+          }
+        }
+      }
+      for (var i = 0; i < plays.length; i++) {
+        if (plays[i].id == o.id) plays[i] = (id: keep.id, at: plays[i].at);
+      }
+      await delete(o);
+    }
+    update(keep);
   }
 
   // ---------------------------------------------------------------- playlists

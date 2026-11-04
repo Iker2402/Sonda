@@ -16,6 +16,7 @@ import 'services/downloads_watcher.dart';
 import 'services/sound_service.dart';
 import 'services/library_service.dart';
 import 'services/mpv_tuning.dart';
+import 'services/online_tags.dart';
 import 'services/power.dart';
 import 'services/settings_service.dart';
 import 'services/sync_service.dart';
@@ -96,6 +97,11 @@ Future<void> main(List<String> args) async {
   // Analyse songs imported before this version (one at a time, in background).
   _whenVisible(const Duration(seconds: 8), library.scheduleAnalysis);
   _whenVisible(const Duration(seconds: 5), library.scheduleVideoCovers);
+  // Album, year, genre and cover from MusicBrainz for the songs that lack
+  // them (only with internet; on the phone, only on wifi).
+  void onlineTags() => unawaited(OnlineTags.runByItself(library, settings));
+  library.onSongsAdded = onlineTags;
+  _whenVisible(const Duration(seconds: 20), onlineTags);
 
   final splash = settings.splashEnabled && !sondaTestMode;
   runApp(MusicApp(showSplash: splash));

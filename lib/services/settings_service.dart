@@ -251,6 +251,31 @@ class SettingsService extends ChangeNotifier {
   set coversRecut(List<String> v) =>
       _prefs.setStringList('coversRecut', v.take(5000).toList());
 
+  /// Groups of copies the user said are not the same song
+  /// ([DuplicateGroup.key]).
+  List<String> get ignoredDuplicates =>
+      _prefs.getStringList('ignoredDuplicates') ?? const [];
+  set ignoredDuplicates(List<String> v) =>
+      _prefs.setStringList('ignoredDuplicates', v.take(2000).toList());
+
+  /// MusicBrainz: fill in album, year, genre and cover of new songs by
+  /// itself when there is internet (on the phone, only on wifi).
+  bool get autoOnlineTags => _prefs.getBool('autoOnlineTags') ?? true;
+  set autoOnlineTags(bool v) => _set(() => _prefs.setBool('autoOnlineTags', v));
+
+  /// Songs already looked up in MusicBrainz (found or not): never again
+  /// by themselves.
+  List<String> get onlineTagsTried =>
+      _prefs.getStringList('onlineTagsTried') ?? const [];
+  set onlineTagsTried(List<String> v) => _prefs.setStringList(
+    'onlineTagsTried',
+    v.length > 20000 ? v.sublist(v.length - 20000) : v,
+  );
+
+  /// The big cover moves with the music; videos loop their best 8 s.
+  bool get livingCovers => _prefs.getBool('livingCovers') ?? true;
+  set livingCovers(bool v) => _set(() => _prefs.setBool('livingCovers', v));
+
   String? get lastSeenVersion => _prefs.getString('lastSeenVersion');
   set lastSeenVersion(String v) => _prefs.setString('lastSeenVersion', v);
 

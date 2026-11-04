@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../models/song.dart';
 import 'group_screen.dart';
+import 'playlist_import_screen.dart';
 import 'stats_screen.dart';
 import 'widgets/cover_art.dart';
 import 'widgets/song_tile.dart';
@@ -30,6 +31,15 @@ class PlaylistsScreen extends StatelessWidget {
                       child: Text(
                         'Listas',
                         style: theme.textTheme.headlineMedium,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Traer listas de Spotify',
+                      icon: const Icon(Icons.playlist_add_rounded),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const PlaylistImportScreen(),
+                        ),
                       ),
                     ),
                     IconButton.filledTonal(

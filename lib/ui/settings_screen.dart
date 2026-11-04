@@ -12,9 +12,11 @@ import 'player_sheets.dart';
 import '../models/song.dart';
 import 'home_screen.dart';
 import 'sync_screen.dart';
+import 'duplicates_screen.dart';
 import 'error_details.dart';
 import 'whats_new.dart';
 import 'widgets/lrclib_button.dart';
+import 'widgets/online_tags_tile.dart';
 import '../services/power.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -196,6 +198,17 @@ class SettingsScreen extends StatelessWidget {
               onChanged: (v) => settings.animatedBackground = v,
             ),
             const _BackdropBlurTile(),
+            SwitchListTile(
+              secondary: const Icon(Icons.auto_awesome_motion_rounded),
+              title: const Text('Portadas vivas'),
+              subtitle: const Text(
+                'En el reproductor, la portada flota y late con el ritmo, y '
+                'los vídeos repiten sin sonido sus mejores 8 segundos. Gasta '
+                'un poco más de batería.',
+              ),
+              value: settings.livingCovers,
+              onChanged: (v) => settings.livingCovers = v,
+            ),
             const _LiteModeTile(),
             if (Platform.isWindows)
               SwitchListTile(
@@ -288,6 +301,18 @@ class SettingsScreen extends StatelessWidget {
                 '${library.count} canciones · ${library.playlists.length} listas',
               ),
               subtitle: SelectableText(library.root.path),
+            ),
+            const OnlineTagsTiles(),
+            ListTile(
+              leading: const Icon(Icons.difference_rounded),
+              title: const Text('Buscar canciones repetidas'),
+              subtitle: const Text(
+                'La misma canción guardada dos veces: te quedas con la mejor '
+                'copia sin perder escuchas, favoritos ni listas.',
+              ),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const DuplicatesScreen()),
+              ),
             ),
             const _AnalysisTile(),
             const _Section('Letras'),

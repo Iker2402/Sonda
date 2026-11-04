@@ -178,6 +178,22 @@ class MainActivity : AudioServiceActivity() {
         // How capable the phone is, for the automatic light mode.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/device")
             .setMethodCallHandler { call, result ->
+                if (call.method == "network") {
+                    // Whether there is internet, and whether it is paid by
+                    // the megabyte (mobile data) or not (wifi).
+                    val cm = getSystemService(Context.CONNECTIVITY_SERVICE)
+                        as android.net.ConnectivityManager
+                    val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+                    result.success(
+                        mapOf(
+                            "online" to (caps?.hasCapability(
+                                android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET
+                            ) == true),
+                            "metered" to cm.isActiveNetworkMetered,
+                        )
+                    )
+                    return@setMethodCallHandler
+                }
                 if (call.method != "info") {
                     result.notImplemented()
                     return@setMethodCallHandler

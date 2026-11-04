@@ -11,6 +11,7 @@ import 'song_editor.dart';
 import 'video_screen.dart';
 import 'theme.dart';
 import 'widgets/cover_art.dart';
+import 'widgets/living_cover.dart';
 import 'widgets/music_aura.dart';
 import 'widgets/spectrum_bars.dart';
 
@@ -208,11 +209,17 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                                   ),
                                 ],
                               ),
-                              child: CoverArt(
-                                song: song,
-                                size: side,
-                                radius: 28,
-                              ),
+                              child: settings.livingCovers
+                                  ? LivingCover(
+                                      song: song,
+                                      size: side,
+                                      radius: 28,
+                                    )
+                                  : CoverArt(
+                                      song: song,
+                                      size: side,
+                                      radius: 28,
+                                    ),
                             ),
                           ),
                         );
