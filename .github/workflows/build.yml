@@ -29,6 +29,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Los archivos de cada plataforma van directos a un borrador de versión
+      # (no al almacén de artefactos de Actions, que en un repositorio
+      # privado se llena enseguida). «Publicar versión» lo publica al final.
+      - name: Borrador de la versión
+        if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="borrador-${GITHUB_RUN_ID}"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --draft \
+            --title "Borrador ${GITHUB_SHA:0:7}" --target "$GITHUB_SHA" \
+            --notes "Se publica sola cuando pasan todas las pruebas."
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -114,12 +127,13 @@ jobs:
           mv build/app/outputs/flutter-apk/app-arm64-v8a-release.apk Sonda.apk
           mv build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk Sonda-32bits.apk
           ls -la Sonda.apk Sonda-32bits.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Sonda-android
-          path: |
-            Sonda.apk
-            Sonda-32bits.apk
+      - name: Subir al borrador de la versión
+        if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash tool/ci/subir_borrador.sh Sonda.apk Sonda-32bits.apk
 
   windows:
     name: EXE Windows
@@ -226,12 +240,13 @@ jobs:
         run: |
           choco install innosetup -y --no-progress
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer/windows.iss
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Sonda-windows
-          path: |
-            Sonda-Setup.exe
-            Sonda-portable.zip
+      - name: Subir al borrador de la versión
+        if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash tool/ci/subir_borrador.sh Sonda-Setup.exe Sonda-portable.zip
 
   # Linux: un AppImage (un solo archivo, se abre sin instalar nada) hecho en
   # Ubuntu 22.04 para que funcione en distribuciones de 2022 en adelante.
@@ -279,10 +294,13 @@ jobs:
         run: |
           sudo apt-get install -y xvfb
           xvfb-run -a flutter test integration_test/app_test.dart -d linux --dart-define=SONDA_TEST=true
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Sonda-linux
-          path: Sonda-Linux.AppImage
+      - name: Subir al borrador de la versión
+        if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash tool/ci/subir_borrador.sh Sonda-Linux.AppImage
 
   # El probador automático en un móvil Android de verdad (un emulador con
   # Android 14): misma prueba que en Windows y Linux.
@@ -384,14 +402,6 @@ jobs:
           test -e Payload/Runner.app/Frameworks/SherpaOnnxC.framework || echo "::warning::iPhone: falta el separador (SherpaOnnxC.framework)"
           zip -qry Sonda.ipa Payload
           ls -la Sonda.ipa
-      - uses: actions/upload-artifact@v4
-        if: success() || failure()
-        with:
-          name: Sonda-apple
-          if-no-files-found: warn
-          path: |
-            Sonda.dmg
-            Sonda.ipa
       # Se compila solo a mano, así que cada compilación buena se publica
       # (también desde una rama de prueba: la release «apple» es prerelease).
       - name: Publicar en la release «apple»
@@ -423,28 +433,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Versión (pubspec.yaml)
-        id: ver
-        run: |
-          v=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//' | tr -d '[:space:]')
-          echo "tag=v$v" >> "$GITHUB_OUTPUT"
-          echo "num=$v" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v4
-        with:
-          merge-multiple: true
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.ver.outputs.tag }}
-          name: Sonda ${{ steps.ver.outputs.num }}
-          target_commitish: ${{ github.sha }}
-          body: |
-            Descargas directas:
-            - Android: Sonda.apk (Sonda-32bits.apk solo para móviles muy antiguos, de 32 bits)
-            - Windows: Sonda-Setup.exe (instalador) o Sonda-portable.zip
-            - Linux: Sonda-Linux.AppImage (darle permiso de ejecución y abrirlo)
-          files: |
-            Sonda.apk
-            Sonda-32bits.apk
-            Sonda-Setup.exe
-            Sonda-portable.zip
-            Sonda-Linux.AppImage
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash tool/ci/publicar.sh

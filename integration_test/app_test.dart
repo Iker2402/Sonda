@@ -40,9 +40,11 @@ void main() {
     final dir = await Directory.systemTemp.createTemp('sonda-probador');
     addTearDown(() => dir.delete(recursive: true).catchError((_) => dir));
     final files = [
-      await _tone(dir, 'Banda Prueba - Uno.wav', 440, 4),
-      await _tone(dir, 'Banda Prueba - Dos.wav', 550, 4),
-      await _tone(dir, 'Banda Prueba - Tres.wav', 660, 4),
+      // 8 s each: on Android the engine reads about 4 s ahead, and a song
+      // shorter than that is read whole before the next one is queued.
+      await _tone(dir, 'Banda Prueba - Uno.wav', 440, 8),
+      await _tone(dir, 'Banda Prueba - Dos.wav', 550, 8),
+      await _tone(dir, 'Banda Prueba - Tres.wav', 660, 8),
       await _tone(dir, 'Otro Grupo - Suelta.wav', 330, 12),
       await _tone(dir, 'Otro Grupo - Otra.wav', 495, 12),
     ];
@@ -73,20 +75,20 @@ void main() {
     await _pumpUntil(
       tester,
       () => changes.any((c) => c.$1 == 'Tres'),
-      const Duration(seconds: 20),
+      const Duration(seconds: 30),
     );
     final order = changes.map((c) => c.$1).toList();
-    expect(
-      order.take(3),
-      ['Uno', 'Dos', 'Tres'],
-      reason: 'orden: $changes; motor: ${player.engineDebug}',
-    );
+    expect(order.take(3), [
+      'Uno',
+      'Dos',
+      'Tres',
+    ], reason: 'orden: $changes; motor: ${player.engineDebug}');
     final dos = changes.firstWhere((c) => c.$1 == 'Dos').$2;
     final tres = changes.firstWhere((c) => c.$1 == 'Tres').$2;
-    // Each song lasts 4 s: the next one starts right then, not later.
+    // Each song lasts 8 s: the next one starts right then, not later.
     expect(
       (tres - dos).inMilliseconds,
-      inInclusiveRange(3300, 4900),
+      inInclusiveRange(7300, 8900),
       reason: 'de Dos a Tres sin huecos ($changes)',
     );
     expect(player.playing, isTrue);
