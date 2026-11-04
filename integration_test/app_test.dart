@@ -83,7 +83,11 @@ void main() {
       const Duration(seconds: 20),
     );
     final order = changes.map((c) => c.$1).toList();
-    expect(order.take(3), ['Uno', 'Dos', 'Tres'], reason: 'orden: $order');
+    expect(
+      order.take(3),
+      ['Uno', 'Dos', 'Tres'],
+      reason: 'orden: $changes; motor: ${player.engineDebug}',
+    );
     final dos = changes.firstWhere((c) => c.$1 == 'Dos').$2;
     final tres = changes.firstWhere((c) => c.$1 == 'Tres').$2;
     // Each song lasts 4 s: the next one starts right then, not later.
