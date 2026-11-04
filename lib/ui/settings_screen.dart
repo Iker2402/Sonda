@@ -108,6 +108,17 @@ class SettingsScreen extends StatelessWidget {
                 value: settings.skipSilence,
                 onChanged: (v) => settings.skipSilence = v,
               ),
+            if (Platform.isAndroid)
+              SwitchListTile(
+                secondary: const Icon(Icons.layers_outlined),
+                title: const Text('Seguir sonando con otras apps'),
+                subtitle: const Text(
+                  'La música no se para cuando suena un vídeo de TikTok, '
+                  'YouTube u otra app. Las llamadas sí la pausan.',
+                ),
+                value: settings.mixWithOthers,
+                onChanged: (v) => settings.mixWithOthers = v,
+              ),
             const _Section('Apariencia'),
             SwitchListTile(
               secondary: const Icon(Icons.animation_rounded),

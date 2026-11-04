@@ -6,6 +6,10 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.18.1': [
+    'Android: la música sigue sonando aunque otra app ponga sonido, como un vídeo de TikTok, YouTube o Instagram. Si pones música mientras suena un vídeo, se oyen los dos. Las llamadas la siguen pausando (y vuelve al colgar), y al desconectar los auriculares se para como siempre.',
+    'Viene activado. Si prefieres lo de antes (que otra app pare la música), quítalo en Ajustes › «Seguir sonando con otras apps».',
+  ],
   '1.18.0': [
     'La Fusión ya no te deja esperando: dale a «Guardar» y sigue usando Sonda con normalidad (escuchar música, mirar tus listas, ir a Ajustes…). Arriba ves una pastilla con cómo va, y al tocarla vuelves a la Fusión.',
     'Cuando la fusión está lista, aparece arriba un aviso que se ilumina con los colores de las dos canciones, con «Escuchar» para ponerla al momento. Si sales de la Fusión y vuelves, siguen elegidas las mismas canciones.',

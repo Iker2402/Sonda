@@ -111,6 +111,12 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Unplugged headphones and calls, for when the music plays
+        // alongside other apps (see AudioWatch).
+        AudioWatch.attach(
+            applicationContext,
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/audio"),
+        )
         // What is playing, for the home screen widget.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/widget")
             .setMethodCallHandler { call, result ->
