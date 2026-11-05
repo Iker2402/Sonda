@@ -167,7 +167,7 @@ void main() {
       dir,
       'Banda Prueba - Uno (Remastered).wav',
       440,
-      4,
+      8,
     );
     expect((await library.importPaths([copy])).added, 1);
 
