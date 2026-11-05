@@ -1013,6 +1013,45 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
       AudioSource.file(library.musicPath(_songs[want]), tag: tag),
     );
     _crossfadeTimer?.cancel();
+    _scheduleStallGuard();
+  }
+
+  /// Safety net for the queued song. When it arrives after the engine has
+  /// already read the whole current song (ExoPlayer reads a few seconds
+  /// ahead, so a very short song, or a moment the app was busy), the
+  /// engine can stay at the very end of the current song instead of going
+  /// on. Then it is moved on by hand: a short gap instead of silence.
+  Timer? _stallTimer;
+
+  void _scheduleStallGuard() {
+    _stallTimer?.cancel();
+    _stallTimer = null;
+    final p = _player;
+    final d = p.duration;
+    if (_gaplessTag == null || !p.playing || d == null || _fading) return;
+    final speed = p.speed <= 0 ? 1.0 : p.speed;
+    final left = max(0, (d - p.position).inMilliseconds);
+    final tag = _playingTag;
+    _stallTimer = Timer(_ms(left / speed + 1500), () {
+      _stallTimer = null;
+      if (!identical(p, _player) ||
+          _playingTag != tag ||
+          _gaplessTag == null ||
+          !p.playing ||
+          _fading) {
+        return;
+      }
+      final dur = p.duration;
+      if (dur == null || p.position < dur - const Duration(milliseconds: 150)) {
+        _scheduleStallGuard(); // still playing it (paused a while, slower)
+        return;
+      }
+      final next = _playingPos(p) + 1;
+      if (next < p.audioSources.length) {
+        debugPrint('Gapless: the engine stayed at the end; moving on');
+        unawaited(p.seek(Duration.zero, index: next));
+      }
+    });
   }
 
   /// The engine moved to another item of its list: if it is the queued
@@ -1039,14 +1078,11 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     final song = _songs[idx];
     _onTrackChanged(song);
     _player.setVolume(_gainFor(song));
-    // What already played leaves the engine's list, which stays short.
-    _gaplessOps = _gaplessOps
-        .then((_) async {
-          if (!identical(p, _player) || _playingTag != tag) return;
-          final played = _playingPos(p);
-          if (played > 0) await p.removeAudioSourceRange(0, played);
-        })
-        .catchError((Object e) => debugPrint('Gapless: $e'));
+    // The songs already played stay in the engine's list (a few bytes
+    // each; it starts again with the next song picked by hand). Taking
+    // them out moved every index, and the engine tells its index a moment
+    // later than the list changes: an old index then pointed at the
+    // queued song and the queue jumped one song ahead.
     _syncGapless();
   }
 
@@ -1108,6 +1144,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
   void _scheduleCrossfade() {
     _crossfadeTimer?.cancel();
     _crossfadeTimer = null;
+    _scheduleStallGuard();
     if (_fading || !_player.playing || !_crossfadeAllowed) return;
     if (_gaplessTag != null) return; // the next one follows with no gap
     final cf = settings.crossfadeSeconds;
