@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../services/backup_service.dart';
+import '../services/compact_window.dart';
 import '../services/downloads_watcher.dart';
 import '../services/separation_service.dart';
 import '../services/settings_service.dart';
@@ -15,6 +16,7 @@ import 'sync_screen.dart';
 import 'duplicates_screen.dart';
 import 'error_details.dart';
 import 'whats_new.dart';
+import 'widgets/discord_tile.dart';
 import 'widgets/lrclib_button.dart';
 import 'widgets/online_tags_tile.dart';
 import 'widgets/update_tiles.dart';
@@ -233,6 +235,17 @@ class SettingsScreen extends StatelessWidget {
                 value: settings.closeToTray,
                 onChanged: (v) => settings.closeToTray = v,
               ),
+            if (compactWindow != null)
+              ListTile(
+                leading: const Icon(Icons.picture_in_picture_alt_rounded),
+                title: const Text('Miniventana y letra flotante'),
+                subtitle: const Text(
+                  'Siempre encima de las demás ventanas. También desde la '
+                  'canción que suena y el icono junto al reloj',
+                ),
+                onTap: () => compactWindow!.enter(CompactMode.mini),
+              ),
+            const DiscordTiles(),
             ListTile(
               leading: const Icon(Icons.style_outlined),
               title: const Text('Estilo visual por defecto'),

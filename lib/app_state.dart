@@ -1,6 +1,8 @@
 import 'services/audio_handler.dart';
 import 'services/backup_service.dart';
+import 'services/compact_window.dart';
 import 'services/desktop_integration.dart';
+import 'services/discord_presence.dart';
 import 'services/downloads_watcher.dart';
 import 'services/fusion/fusion_jobs.dart';
 import 'services/sound_service.dart';
@@ -26,3 +28,9 @@ late final MusicHandler player;
 
 /// Only set on Windows/Linux/macOS.
 late final DesktopIntegration desktop;
+
+/// The mini player and the floating lyrics (Windows and Linux only).
+CompactWindow? compactWindow;
+
+/// "Escuchando …" in Discord (Windows and Linux only).
+DiscordPresence? discordPresence;

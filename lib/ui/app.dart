@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../models/song.dart';
+import 'compact_view.dart';
 import 'home_screen.dart';
 import 'splash_screen.dart';
 import 'theme.dart';
@@ -44,10 +45,12 @@ class MusicApp extends StatelessWidget {
           darkTheme: buildTheme(
             schemeFor(seed: seed, style: style, brightness: Brightness.dark),
           ),
-          builder: (context, child) => AppBackdrop(
-            child: FusionNotice(
-              navigatorKey: appNavigator,
-              child: child ?? const SizedBox.shrink(),
+          builder: (context, child) => CompactGate(
+            child: AppBackdrop(
+              child: FusionNotice(
+                navigatorKey: appNavigator,
+                child: child ?? const SizedBox.shrink(),
+              ),
             ),
           ),
           home: showSplash

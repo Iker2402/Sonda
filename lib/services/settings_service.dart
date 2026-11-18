@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/song.dart';
 import '../test_mode.dart';
+import 'discord_presence.dart' show DiscordDefaults;
 import 'sync_pairs.dart';
 
 enum SortMode { recientes, titulo, artista, masEscuchadas }
@@ -199,6 +200,38 @@ class SettingsService extends ChangeNotifier implements SyncStore {
           'windowBounds',
           b.map((e) => e.toStringAsFixed(0)).toList(),
         );
+
+  /// Where the mini player or the floating lyrics ([mode]) was left.
+  Offset? compactPosition(String mode) {
+    final raw = _prefs.getStringList('compact.$mode');
+    if (raw == null || raw.length != 2) return null;
+    final x = double.tryParse(raw[0]);
+    final y = double.tryParse(raw[1]);
+    if (x == null || y == null || x.abs() > 20000 || y.abs() > 20000) {
+      return null;
+    }
+    return Offset(x, y);
+  }
+
+  void setCompactPosition(String mode, Offset p) => _prefs.setStringList(
+    'compact.$mode',
+    [p.dx.toStringAsFixed(0), p.dy.toStringAsFixed(0)],
+  );
+
+  /// Show in Discord what is playing ("Escuchando …").
+  bool get discordPresence => _prefs.getBool('discordPresence') ?? false;
+  set discordPresence(bool v) =>
+      _set(() => _prefs.setBool('discordPresence', v));
+
+  /// The Application ID of the "Sonda" app made in Discord's developer
+  /// portal (it is what Discord shows as the name, and is not secret).
+  String get discordAppId =>
+      _prefs.getString('discordAppId') ?? DiscordDefaults.appId;
+  set discordAppId(String v) => _set(
+    () => v.trim().isEmpty
+        ? _prefs.remove('discordAppId')
+        : _prefs.setString('discordAppId', v.trim()),
+  );
 
   // ---- Phone ----------------------------------------------------------
 

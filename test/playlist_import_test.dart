@@ -8,15 +8,14 @@ import 'package:sonda/services/playlist_import.dart';
 
 const _unknown = 'Artista desconocido';
 
-Song _song(String id, String title, String artist, {String album = ''}) =>
-    Song(
-      id: id,
-      title: title,
-      artist: artist,
-      album: album,
-      fileName: '$id.mp3',
-      addedAt: 0,
-    );
+Song _song(String id, String title, String artist, {String album = ''}) => Song(
+  id: id,
+  title: title,
+  artist: artist,
+  album: album,
+  fileName: '$id.mp3',
+  addedAt: 0,
+);
 
 const _spotifyJson = '''
 {

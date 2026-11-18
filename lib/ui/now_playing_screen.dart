@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../models/song.dart';
+import '../services/compact_window.dart';
 import 'lyrics_view.dart';
 import 'player_sheets.dart';
 import 'song_editor.dart';
@@ -266,6 +267,18 @@ class _TopBar extends StatelessWidget {
               ],
             ),
           ),
+          if (compactWindow != null) ...[
+            IconButton(
+              tooltip: 'Letra flotante',
+              icon: const Icon(Icons.subtitles_outlined),
+              onPressed: () => compactWindow!.enter(CompactMode.lyrics),
+            ),
+            IconButton(
+              tooltip: 'Miniventana',
+              icon: const Icon(Icons.picture_in_picture_alt_rounded),
+              onPressed: () => compactWindow!.enter(CompactMode.mini),
+            ),
+          ],
           IconButton(
             tooltip: 'Editar canción',
             icon: const Icon(Icons.palette_outlined),

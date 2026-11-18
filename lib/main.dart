@@ -11,7 +11,9 @@ import 'services/fusion/fusion_jobs.dart';
 import 'services/home_widget.dart';
 import 'services/audio_handler.dart';
 import 'services/backup_service.dart';
+import 'services/compact_window.dart';
 import 'services/desktop_integration.dart';
+import 'services/discord_presence.dart';
 import 'services/downloads_watcher.dart';
 import 'services/sound_service.dart';
 import 'services/library_service.dart';
@@ -53,6 +55,7 @@ Future<void> main(List<String> args) async {
   await DesktopIntegration.prepare();
   settings = SettingsService();
   await settings.load();
+  if (CompactWindow.supported) compactWindow = CompactWindow(settings);
   await Power.instance.init(settings);
   library = LibraryService(settings);
   await library.load();
@@ -145,8 +148,11 @@ Future<void> main(List<String> args) async {
   // Android: the home screen widget follows what is playing.
   if (HomeWidgetSync.supported) HomeWidgetSync(player, library).start();
   if (DesktopIntegration.supported) {
-    desktop = DesktopIntegration(player, settings);
+    desktop = DesktopIntegration(player, settings, compact: compactWindow);
     await desktop.init();
+  }
+  if (DiscordPresence.supported && !sondaTestMode) {
+    discordPresence = DiscordPresence(player, settings)..start();
   }
 
   // PC: "Abrir con…" / dragging files onto the .exe imports them.
