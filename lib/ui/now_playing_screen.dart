@@ -423,12 +423,12 @@ class _Controls extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             IconButton(
-              tooltip: shuffle ? 'Deshacer la mezcla' : 'Mezclar',
+              tooltip: shuffle ? 'Mezclar otra vez' : 'Mezclar',
               icon: Icon(
                 Icons.shuffle_rounded,
                 color: shuffle ? scheme.primary : scheme.onSurfaceVariant,
               ),
-              onPressed: player.toggleShuffle,
+              onPressed: player.mixQueue,
             ),
             IconButton(
               tooltip: 'Anterior',

@@ -7,6 +7,7 @@ import '../app_state.dart';
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
   '1.19.0': [
+    '«Mezclar» en la pantalla de la canción (y en la notificación): cada vez que lo tocas, todas las canciones de la cola cambian de sitio, en un orden distinto cada vez, y empieza a sonar la primera del nuevo orden. Antes solo subía la que sonaba al principio de la cola. Para volver al orden de antes, «Orden original» en la cola.',
     'Sin silencios entre canciones: con el fundido apagado, cada canción empieza en el instante exacto en que acaba la anterior, sin el pequeño hueco de antes. Los discos en directo y los que enlazan una canción con otra suenan seguidos, como deben.',
     'Fundido más listo: empieza donde acaba de verdad la música (no al final de un silencio o de un final que ya no se oye), y la siguiente entra donde empieza su música. Las canciones seguidas de un mismo álbum se enlazan sin fundido y sin huecos.',
     'El volumen uniforme respeta los álbumes: si escuchas un disco seguido, sus canciones mantienen las diferencias que les dio el artista (la balada sigue más suave que la canción fuerte de al lado). Se puede quitar en Ajustes › «Respetar los álbumes».',

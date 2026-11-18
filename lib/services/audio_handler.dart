@@ -573,13 +573,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     _original = List.of(songs);
     final wantShuffle = shuffle ?? false;
     if (wantShuffle && start == 0) {
-      final mixed = List.of(songs)..shuffle();
-      // Mixing again should not start with the song that is already on.
-      final now = currentSong.value;
-      if (mixed.length > 1 && mixed.first.id == now?.id) {
-        mixed.add(mixed.removeAt(0));
-      }
-      _songs = mixed;
+      _songs = _mixed(songs);
       _index = 0;
     } else if (wantShuffle) {
       final first = songs[start.clamp(0, songs.length - 1)];
@@ -645,9 +639,38 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     return setRepeatMode(next);
   }
 
-  Future<void> toggleShuffle() => setShuffleMode(
-    shuffleOn ? AudioServiceShuffleMode.none : AudioServiceShuffleMode.all,
-  );
+  /// All of [songs] in a new random order. It never starts with the song
+  /// that is on, so mixing again always sounds like a change.
+  List<Song> _mixed(List<Song> songs) {
+    final mixed = List.of(songs)..shuffle();
+    final now = currentSong.value;
+    if (mixed.length > 1 && mixed.first.id == now?.id) {
+      mixed.add(mixed.removeAt(0));
+    }
+    return mixed;
+  }
+
+  /// «Mezclar» in the player: every song of the queue goes to a new place
+  /// (a different order each time it is pressed, the song that was on
+  /// included) and the first one of the new order plays.
+  Future<void> mixQueue() async {
+    if (_original.isEmpty) return;
+    _songs = _mixed(_original);
+    _index = 0;
+    _setShuffleFlag(true);
+    _publishQueue();
+    await _playIndex(0);
+  }
+
+  /// Back to the order the songs had before mixing; the song on goes on.
+  void unmixQueue() {
+    final current = currentSong.value;
+    _songs = List.of(_original);
+    _index = current != null ? _songs.indexOf(current) : -1;
+    _setShuffleFlag(false);
+    _publishQueue();
+    _broadcast();
+  }
 
   /// Sleep timer. [d] null cancels. [endOfSong] pauses when the current song ends.
   ///
@@ -795,23 +818,14 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     _syncGapless();
   }
 
+  /// The shuffle button of the notification, the lock screen or the car.
   @override
   Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) async {
-    final on = shuffleMode != AudioServiceShuffleMode.none;
-    final current = currentSong.value;
-    if (on) {
-      final rest = List.of(_original);
-      if (current != null) rest.remove(current);
-      rest.shuffle();
-      _songs = [?current, ...rest];
-      _index = current != null ? 0 : -1;
+    if (shuffleMode == AudioServiceShuffleMode.none) {
+      unmixQueue();
     } else {
-      _songs = List.of(_original);
-      _index = current != null ? _songs.indexOf(current) : -1;
+      await mixQueue();
     }
-    _setShuffleFlag(on);
-    _publishQueue();
-    _broadcast();
   }
 
   @override
@@ -1032,7 +1046,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     final speed = p.speed <= 0 ? 1.0 : p.speed;
     final left = max(0, (d - p.position).inMilliseconds);
     final tag = _playingTag;
-    _stallTimer = Timer(_ms(left / speed + 1500), () {
+    _stallTimer = Timer(_ms(left / speed + 600), () {
       _stallTimer = null;
       if (!identical(p, _player) ||
           _playingTag != tag ||

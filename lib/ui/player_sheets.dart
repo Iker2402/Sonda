@@ -194,6 +194,26 @@ Future<void> showQueueSheet(BuildContext context) {
                   ],
                 ),
               ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                child: Row(
+                  children: [
+                    TextButton.icon(
+                      onPressed: songs.length > 1 ? player.mixQueue : null,
+                      icon: const Icon(Icons.shuffle_rounded),
+                      label: Text(
+                        player.shuffleOn ? 'Mezclar otra vez' : 'Mezclar',
+                      ),
+                    ),
+                    if (player.shuffleOn)
+                      TextButton.icon(
+                        onPressed: player.unmixQueue,
+                        icon: const Icon(Icons.format_list_numbered_rounded),
+                        label: const Text('Orden original'),
+                      ),
+                  ],
+                ),
+              ),
               Expanded(
                 child: ReorderableListView.builder(
                   buildDefaultDragHandles: false,

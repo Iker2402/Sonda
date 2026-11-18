@@ -39,12 +39,15 @@ void main() {
     // ------------------------------------------------------------ import
     final dir = await Directory.systemTemp.createTemp('sonda-probador');
     addTearDown(() => dir.delete(recursive: true).catchError((_) => dir));
+    // The album's songs are short so the test is quick, but not too short:
+    // the engine reads ahead of what sounds (on the Android emulator, more
+    // than 8 s), and a song read whole before the next one is queued makes
+    // it stop at the end. Real songs are minutes long.
+    final albumSeconds = Platform.isAndroid ? 16 : 8;
     final files = [
-      // 8 s each: on Android the engine reads about 4 s ahead, and a song
-      // shorter than that is read whole before the next one is queued.
-      await _tone(dir, 'Banda Prueba - Uno.wav', 440, 8),
-      await _tone(dir, 'Banda Prueba - Dos.wav', 550, 8),
-      await _tone(dir, 'Banda Prueba - Tres.wav', 660, 8),
+      await _tone(dir, 'Banda Prueba - Uno.wav', 440, albumSeconds.toDouble()),
+      await _tone(dir, 'Banda Prueba - Dos.wav', 550, albumSeconds.toDouble()),
+      await _tone(dir, 'Banda Prueba - Tres.wav', 660, albumSeconds.toDouble()),
       await _tone(dir, 'Otro Grupo - Suelta.wav', 330, 12),
       await _tone(dir, 'Otro Grupo - Otra.wav', 495, 12),
     ];
@@ -75,7 +78,7 @@ void main() {
     await _pumpUntil(
       tester,
       () => changes.any((c) => c.$1 == 'Tres'),
-      const Duration(seconds: 30),
+      Duration(seconds: albumSeconds * 2 + 14),
     );
     final order = changes.map((c) => c.$1).toList();
     expect(order.take(3), [
@@ -85,15 +88,38 @@ void main() {
     ], reason: 'orden: $changes; motor: ${player.engineDebug}');
     final dos = changes.firstWhere((c) => c.$1 == 'Dos').$2;
     final tres = changes.firstWhere((c) => c.$1 == 'Tres').$2;
-    // Each song lasts 8 s: the next one starts right then, not later.
+    // The next one starts right when the song ends, not later.
     expect(
       (tres - dos).inMilliseconds,
-      inInclusiveRange(7300, 8900),
-      reason: 'de Dos a Tres sin huecos ($changes)',
+      inInclusiveRange(albumSeconds * 1000 - 700, albumSeconds * 1000 + 900),
+      reason:
+          'de Dos a Tres sin huecos ($changes; motor: ${player.engineDebug})',
     );
     expect(player.playing, isTrue);
     await player.pause();
     player.currentSong.removeListener(onSong);
+
+    // ------------------------------------------- «Mezclar» in the player
+    // Every press: all the songs in a new order, starting with another one.
+    await player.playSongs(library.allSongs);
+    final firsts = <String>{};
+    for (var i = 0; i < 4; i++) {
+      final before = player.currentSong.value?.id;
+      await player.mixQueue();
+      final queue = player.queueSongs.value;
+      expect(
+        queue.map((s) => s.id).toSet(),
+        library.allSongs.map((s) => s.id).toSet(),
+        reason: 'la mezcla tiene todas las canciones',
+      );
+      expect(player.currentSong.value?.id, queue.first.id);
+      expect(player.currentSong.value?.id, isNot(before));
+      firsts.add(queue.first.id);
+    }
+    expect(firsts.length, greaterThan(1), reason: 'empieza por otra cada vez');
+    player.unmixQueue();
+    expect(player.shuffleOn, isFalse);
+    await player.pause();
 
     // ------------------------------- album loudness («Respetar álbumes»)
     settings.normalizeVolume = true;
