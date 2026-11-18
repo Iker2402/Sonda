@@ -23,6 +23,10 @@ env:
   LIBMPV_ARCHIVE: mpv-dev-x86_64-20261018-git-01e2533f31.7z
   LIBMPV_MD5: 5ca2e48b297f05367eb355ab1e068284
 
+# Para gastar menos minutos (un repositorio privado tiene 2.000 al mes):
+# en una PR se prueba (probadores de Android y Windows, en Debug) y no se
+# empaqueta; al fusionar en main se compila y se publica sin repetir esas
+# pruebas, que ya pasaron sobre el mismo código.
 jobs:
   test:
     name: Análisis y tests
@@ -72,7 +76,7 @@ jobs:
   android:
     name: APK Android
     needs: test
-    if: github.event_name != 'workflow_dispatch' || inputs.plataformas != 'Mac e iPhone'
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.plataformas != 'Mac e iPhone')
     runs-on: ubuntu-latest
     outputs:
       signed: ${{ steps.firma.outputs.signed }}
@@ -178,11 +182,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force build/windows/x64 | Out-Null
           Copy-Item $env:LIBMPV_ARCHIVE build/windows/x64/
-      - run: flutter build windows --release
-      - name: Comprobar que libmpv puede con el sonido 360°, el Realce y enlazar canciones sin huecos
-        env:
-          SONDA_LIBMPV: build/windows/x64/runner/Release/libmpv-2.dll
-        run: flutter test test/libmpv_test.dart test/gapless_test.dart
+      # ---- Pruebas (en las PR y a mano) ----
       # El probador automático: la app de verdad importa canciones, las
       # reproduce (sin huecos, con fundido), recorre las pantallas y falla
       # si algo da error. Sin tarjeta de sonido: en modo prueba suena a una
@@ -190,36 +190,50 @@ jobs:
       # La versión de prueba se compila aparte para que, si falla, se vea el
       # error del compilador (flutter test solo dice «Build process failed»).
       - name: Compilar la versión del probador (Windows)
+        if: github.event_name != 'push'
         run: flutter build windows --debug --dart-define=SONDA_TEST=true
+      - name: Comprobar que libmpv puede con el sonido 360°, el Realce y enlazar canciones sin huecos
+        if: github.event_name != 'push'
+        env:
+          SONDA_LIBMPV: build/windows/x64/runner/Debug/libmpv-2.dll
+        run: flutter test test/libmpv_test.dart test/gapless_test.dart
       - name: Probador automático (Windows)
+        if: github.event_name != 'push'
         run: flutter test integration_test/app_test.dart -d windows --dart-define=SONDA_TEST=true
       # La Fusión separa voz y música con las DLL que van en el exe y el
       # modelo de alta calidad (el que usa el PC por defecto).
       - name: Caché del modelo de separación de alta calidad
+        if: github.event_name != 'push'
         id: uvr-cache
         uses: actions/cache@v4
         with:
           path: UVR-MDX-NET-Voc_FT.onnx
           key: uvr-mdx-net-voc-ft
       - name: Descargar el modelo de separación de alta calidad
-        if: steps.uvr-cache.outputs.cache-hit != 'true'
+        if: github.event_name != 'push' && steps.uvr-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: curl.exe -fsSL --retry 4 -o UVR-MDX-NET-Voc_FT.onnx https://github.com/k2-fsa/sherpa-onnx/releases/download/source-separation-models/UVR-MDX-NET-Voc_FT.onnx
       - name: Separar voz y música (UVR, Windows)
+        if: github.event_name != 'push'
         env:
-          SONDA_SHERPA_LIB: build/windows/x64/runner/Release/sherpa-onnx-c-api.dll
+          SONDA_SHERPA_LIB: build/windows/x64/runner/Debug/sherpa-onnx-c-api.dll
           SONDA_SEPARATION_MODEL: UVR-MDX-NET-Voc_FT.onnx
         run: flutter test test/separation_test.dart
+      # ---- La app para publicar (en main y a mano) ----
+      - name: Compilar la app (Windows)
+        if: github.event_name != 'pull_request'
+        run: flutter build windows --release
       # whisper.cpp (letras automáticas): se compila una vez por versión y se
       # guarda en caché; el exe estático va en la carpeta whisper/ de la app.
       - name: Caché de whisper-cli
+        if: github.event_name != 'pull_request'
         id: whisper-cache
         uses: actions/cache@v4
         with:
           path: whisper-cli.exe
           key: whisper-cli-${{ env.WHISPER_VERSION }}-msvc-static
       - name: Compilar whisper.cpp
-        if: steps.whisper-cache.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.whisper-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           git clone --depth 1 --branch $env:WHISPER_VERSION https://github.com/ggml-org/whisper.cpp.git whisper-src
@@ -228,14 +242,17 @@ jobs:
           $exe = Get-ChildItem -Recurse whisper-build -Filter whisper-cli.exe | Select-Object -First 1
           Copy-Item $exe.FullName whisper-cli.exe
       - name: Incluir Whisper en la app
+        if: github.event_name != 'pull_request'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force build/windows/x64/runner/Release/whisper | Out-Null
           Copy-Item whisper-cli.exe build/windows/x64/runner/Release/whisper/
       - name: Versión portable (zip)
+        if: github.event_name != 'pull_request'
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath Sonda-portable.zip
       - name: Instalador (.exe)
+        if: github.event_name != 'pull_request'
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
@@ -254,7 +271,7 @@ jobs:
   linux:
     name: AppImage Linux
     needs: test
-    if: github.event_name != 'workflow_dispatch' || inputs.plataformas != 'Mac e iPhone'
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.plataformas != 'Mac e iPhone')
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -307,7 +324,7 @@ jobs:
   probador-android:
     name: Probador automático (Android)
     needs: test
-    if: github.event_name != 'workflow_dispatch' || inputs.plataformas != 'Mac e iPhone'
+    if: github.event_name != 'push' && (github.event_name != 'workflow_dispatch' || inputs.plataformas != 'Mac e iPhone')
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
@@ -429,7 +446,7 @@ jobs:
   release:
     name: Publicar versión
     if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && needs.android.outputs.signed == 'true'))
-    needs: [android, windows, linux, probador-android]
+    needs: [android, windows, linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
