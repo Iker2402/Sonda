@@ -88,6 +88,12 @@ Future<void> main(List<String> args) async {
       androidNotificationIcon: 'drawable/ic_stat_music',
       androidStopForegroundOnPause: true,
       preloadArtwork: true,
+      // Android Auto: search (also by voice), and lists rather than icons.
+      androidBrowsableRootExtras: {
+        'android.media.browse.SEARCH_SUPPORTED': true,
+        'android.media.browse.CONTENT_STYLE_BROWSABLE_HINT': 1,
+        'android.media.browse.CONTENT_STYLE_PLAYABLE_HINT': 1,
+      },
     ),
   );
   // Never keep the app from opening because the last song will not load.

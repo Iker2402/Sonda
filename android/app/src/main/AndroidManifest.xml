@@ -75,6 +75,16 @@
                 android:resource="@xml/sonda_widget_info" />
         </receiver>
 
+        <!-- Android Auto: Sonda's menus, controls and voice in the car -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+        <!-- The covers of those menus (the car cannot read the app's files) -->
+        <provider
+            android:name=".SondaArtProvider"
+            android:authorities="com.iker.sonda.portadas"
+            android:exported="true" />
+
         <!-- Answer of Android's installer to an update started from Sonda -->
         <receiver android:name=".InstallReceiver"
             android:exported="false" />
