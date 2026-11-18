@@ -140,6 +140,11 @@ class MainActivity : AudioServiceActivity() {
             applicationContext,
             MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/audio"),
         )
+        // Where the sound comes out, so each output keeps its own sound.
+        OutputWatch.attach(
+            applicationContext,
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/output"),
+        )
         // What is playing, for the home screen widget.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/widget")
             .setMethodCallHandler { call, result ->

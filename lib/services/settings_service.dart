@@ -173,6 +173,29 @@ class SettingsService extends ChangeNotifier implements SyncStore {
   set realceAmount(double v) =>
       _set(() => _prefs.setDouble('realceAmount', v.clamp(0.0, 1.0)));
 
+  /// Each output (speaker, headphones, Bluetooth, the car) keeps its own
+  /// equalizer, Realce and 360°.
+  bool get soundByOutput => _prefs.getBool('soundByOutput') ?? true;
+  set soundByOutput(bool v) => _set(() => _prefs.setBool('soundByOutput', v));
+
+  Map<String, dynamic> _soundProfiles() {
+    try {
+      final raw = _prefs.getString('soundProfiles');
+      return raw == null ? {} : jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Map<String, dynamic>? soundProfile(String output) =>
+      _soundProfiles()[output] as Map<String, dynamic>?;
+
+  /// Saved quietly (it follows every slider move; nothing to redraw).
+  void setSoundProfile(String output, Map<String, dynamic> p) {
+    final all = _soundProfiles()..[output] = p;
+    _prefs.setString('soundProfiles', jsonEncode(all));
+  }
+
   /// Sonido 360°: virtual speakers around the listener (headphones).
   bool get spaceOn => _prefs.getBool('spaceOn') ?? false;
   set spaceOn(bool v) => _set(() => _prefs.setBool('spaceOn', v));
@@ -257,6 +280,11 @@ class SettingsService extends ChangeNotifier implements SyncStore {
   String get separationModel => _prefs.getString('separationModel') ?? '';
   set separationModel(String v) =>
       _set(() => _prefs.setString('separationModel', v));
+
+  /// Windows: Demucs on the graphics card when there is one (DirectML),
+  /// several times faster; the processor if it cannot.
+  bool get separationGpu => _prefs.getBool('separationGpu') ?? true;
+  set separationGpu(bool v) => _set(() => _prefs.setBool('separationGpu', v));
 
   /// Videos already tried for an automatic cover (ids).
   List<String> get videoCoverTried =>

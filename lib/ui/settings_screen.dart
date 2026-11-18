@@ -131,6 +131,21 @@ class SettingsScreen extends StatelessWidget {
                   ? null
                   : (v) => settings.crossfadeOnSkip = v,
             ),
+            if (outputs != null)
+              SwitchListTile(
+                secondary: const Icon(Icons.headphones_rounded),
+                title: const Text('Sonido según por dónde suene'),
+                subtitle: const Text(
+                  'El altavoz, los auriculares, el Bluetooth del coche… cada '
+                  'uno recuerda su ecualizador, Realce y 360°. La primera vez '
+                  'empieza con lo que tenías',
+                ),
+                value: settings.soundByOutput,
+                onChanged: (v) {
+                  settings.soundByOutput = v;
+                  if (v) outputs!.refresh();
+                },
+              ),
             if (Platform.isWindows)
               SwitchListTile(
                 secondary: const Icon(Icons.speaker_outlined),
@@ -828,6 +843,16 @@ class _SeparationTilesState extends State<_SeparationTiles> {
                       : null,
                 ),
                 onTap: () => separation.download(model),
+              ),
+            if (separation.gpuAvailable && model.demucs)
+              SwitchListTile(
+                secondary: const Icon(Icons.memory_rounded),
+                title: const Text('Usar la tarjeta gráfica'),
+                subtitle: const Text(
+                  'Demucs suele ir mucho más rápido. Si la tarjeta no puede, lo hace el procesador como siempre.',
+                ),
+                value: settings.separationGpu,
+                onChanged: (v) => settings.separationGpu = v,
               ),
             ListTile(
               leading: const Icon(Icons.cleaning_services_outlined),

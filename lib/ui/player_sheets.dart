@@ -269,6 +269,7 @@ Future<void> showSoundSheet(BuildContext context) {
           player.currentSong,
           sound,
           library,
+          ?outputs,
         ]),
         builder: (ctx, _) => SoundPanel(scrollController: scroll),
       ),
@@ -298,6 +299,22 @@ class SoundPanel extends StatelessWidget {
           'Sonido',
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
         ),
+        if (outputs?.current case final out? when settings.soundByOutput)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(
+              children: [
+                Icon(outputIcon(out.kind), size: 18, color: scheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Ecualizador, Realce y 360° para: ${out.name}',
+                    style: hint,
+                  ),
+                ),
+              ],
+            ),
+          ),
         const SizedBox(height: 12),
         Text('Volumen general: ${(master * 100).round()} %'),
         Row(
@@ -540,3 +557,13 @@ class _AmountSlider extends StatelessWidget {
     );
   }
 }
+
+/// The icon of an output (see AudioOutput.kind).
+IconData outputIcon(String kind) => switch (kind) {
+  'bluetooth' => Icons.bluetooth_audio_rounded,
+  'cable' => Icons.headphones_rounded,
+  'usb' => Icons.usb_rounded,
+  'hdmi' => Icons.tv_rounded,
+  'pc' => Icons.speaker_rounded,
+  _ => Icons.smartphone_rounded,
+};

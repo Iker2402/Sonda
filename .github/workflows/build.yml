@@ -232,6 +232,33 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force build/windows/x64/runner/Release/whisper | Out-Null
           Copy-Item whisper-cli.exe build/windows/x64/runner/Release/whisper/
+      # Demucs en la tarjeta gráfica: onnxruntime con DirectML (cualquier
+      # tarjeta NVIDIA, AMD o Intel con DirectX 12). Va con otro nombre
+      # junto al exe porque es una versión distinta de la de sherpa-onnx;
+      # si no carga, la app separa con el procesador.
+      - name: Descargar onnxruntime con DirectML
+        shell: pwsh
+        run: |
+          $ort = 'https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.24.4/microsoft.ml.onnxruntime.directml.1.24.4.nupkg'
+          $dml = 'https://api.nuget.org/v3-flatcontainer/microsoft.ai.directml/1.15.4/microsoft.ai.directml.1.15.4.nupkg'
+          curl.exe -fsSL --retry 4 -o ort-dml.zip $ort
+          curl.exe -fsSL --retry 4 -o directml.zip $dml
+          Expand-Archive ort-dml.zip -DestinationPath ort-dml
+          Expand-Archive directml.zip -DestinationPath directml
+          New-Item -ItemType Directory -Force dml | Out-Null
+          Copy-Item ort-dml/runtimes/win-x64/native/onnxruntime.dll dml/onnxruntime_dml.dll
+          Copy-Item directml/bin/x64-win/DirectML.dll dml/DirectML.dll
+      # Los servidores de GitHub no tienen tarjeta gráfica (DirectML usa la
+      # de software si puede): un fallo aquí avisa pero no para la versión.
+      - name: Separar en la tarjeta gráfica (prueba)
+        continue-on-error: true
+        env:
+          SONDA_SHERPA_LIB: build/windows/x64/runner/Release/sherpa-onnx-c-api.dll
+          SONDA_ORT_DML: dml/onnxruntime_dml.dll
+        run: flutter test test/ort_gpu_test.dart
+      - name: Incluir la separación en la tarjeta gráfica
+        shell: pwsh
+        run: Copy-Item dml/* build/windows/x64/runner/Release/
       - name: Versión portable (zip)
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath Sonda-portable.zip

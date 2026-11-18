@@ -14,11 +14,66 @@ import 'separation.dart' show openSherpa, sherpaLibPath;
 /// between versions (new ones are only added at the end); the indices
 /// below are positions in `struct OrtApi` (onnxruntime_c_api.h).
 class Ort {
-  Ort._(this._api);
+  Ort._(this._api, {this.appendDml});
 
   final Pointer<Pointer<Void>> _api;
 
-  static Ort? _instance;
+  /// Puts the graphics card (DirectML) in a session's options; only in the
+  /// onnxruntime that has it.
+  final Pointer<Void> Function(Pointer<Void> options, int device)? appendDml;
+
+  static Ort? _instance, _gpu;
+
+  /// Windows: onnxruntime with DirectML, which runs the model on any
+  /// graphics card of the last ten years (NVIDIA, AMD or Intel). It goes
+  /// next to the exe with another name (onnxruntime_dml.dll, plus
+  /// DirectML.dll): it is an older version than the one sherpa-onnx needs,
+  /// so the two are kept apart and only the separation by Demucs uses it.
+  static String? get gpuLibPath {
+    // Tests point at it (SONDA_ORT_DML), as they do with sherpa.
+    final given = Platform.environment['SONDA_ORT_DML'];
+    if (given != null && given.isNotEmpty) return given;
+    if (!Platform.isWindows) return null;
+    final dir = File(Platform.resolvedExecutable).parent.path;
+    final path = '$dir${Platform.pathSeparator}onnxruntime_dml.dll';
+    return File(path).existsSync() ? path : null;
+  }
+
+  /// The graphics-card onnxruntime (once per isolate). Throws if it is not
+  /// there or does not load.
+  static Ort openGpu() {
+    if (_gpu != null) return _gpu!;
+    final path = gpuLibPath;
+    if (path == null) throw StateError('No hay onnxruntime con DirectML');
+    // Our DirectML.dll first: once loaded, onnxruntime takes it and not
+    // the older one Windows has in System32.
+    final dml = File(
+      '${File(path).parent.path}${Platform.pathSeparator}DirectML.dll',
+    );
+    if (dml.existsSync()) DynamicLibrary.open(dml.path);
+    final lib = DynamicLibrary.open(path);
+    final append = lib
+        .lookupFunction<
+          Pointer<Void> Function(Pointer<Void>, Int32),
+          Pointer<Void> Function(Pointer<Void>, int)
+        >('OrtSessionOptionsAppendExecutionProvider_DML');
+    return _gpu = Ort._(_apiOf(lib), appendDml: append);
+  }
+
+  static Pointer<Pointer<Void>> _apiOf(DynamicLibrary lib) {
+    final base = lib
+        .lookupFunction<
+          Pointer<Pointer<Void>> Function(),
+          Pointer<Pointer<Void>> Function()
+        >('OrtGetApiBase')();
+    final getApi = base[0]
+        .cast<NativeFunction<Pointer<Pointer<Void>> Function(Uint32)>>()
+        .asFunction<Pointer<Pointer<Void>> Function(int)>();
+    // Version 17 of the table has everything used here (onnxruntime 1.17+).
+    final api = getApi(17);
+    if (api == nullptr) throw StateError('onnxruntime demasiado antiguo');
+    return api;
+  }
 
   /// Opens onnxruntime (once per isolate). Throws if it is not there.
   static Ort open() {
@@ -47,18 +102,7 @@ class Ort {
             : 'libonnxruntime.so',
       );
     }
-    final base = lib
-        .lookupFunction<
-          Pointer<Pointer<Void>> Function(),
-          Pointer<Pointer<Void>> Function()
-        >('OrtGetApiBase')();
-    final getApi = base[0]
-        .cast<NativeFunction<Pointer<Pointer<Void>> Function(Uint32)>>()
-        .asFunction<Pointer<Pointer<Void>> Function(int)>();
-    // Version 17 of the table has everything used here (onnxruntime 1.17+).
-    final api = getApi(17);
-    if (api == nullptr) throw StateError('onnxruntime demasiado antiguo');
-    return _instance = Ort._(api);
+    return _instance = Ort._(_apiOf(lib));
   }
 
   late final _getErrorMessage = _api[2]
@@ -133,6 +177,9 @@ class Ort {
   late final createSessionOptions = _api[10]
       .cast<NativeFunction<Pointer<Void> Function(Pointer<Pointer<Void>>)>>()
       .asFunction<Pointer<Void> Function(Pointer<Pointer<Void>>)>();
+  late final setSessionExecutionMode = _api[13]
+      .cast<NativeFunction<Pointer<Void> Function(Pointer<Void>, Int32)>>()
+      .asFunction<Pointer<Void> Function(Pointer<Void>, int)>();
   late final disableMemPattern = _api[17]
       .cast<NativeFunction<Pointer<Void> Function(Pointer<Void>)>>()
       .asFunction<Pointer<Void> Function(Pointer<Void>)>();
@@ -281,8 +328,14 @@ class OrtModel {
   final Pointer<Void> _env, _session, _mem;
   final List<String> inputs, outputs;
 
-  static OrtModel load(String path, {int threads = 4, bool arena = false}) {
-    final ort = Ort.open();
+  /// With [gpu], on the graphics card (Windows; throws if it cannot).
+  static OrtModel load(
+    String path, {
+    int threads = 4,
+    bool arena = false,
+    bool gpu = false,
+  }) {
+    final ort = gpu ? Ort.openGpu() : Ort.open();
     return using((arenaAlloc) {
       final out = arenaAlloc<Pointer<Void>>();
       ort.check(
@@ -305,6 +358,13 @@ class OrtModel {
         if (!arena) {
           ort.check(ort.disableCpuMemArena(opts));
           ort.check(ort.disableMemPattern(opts));
+        }
+        final dml = ort.appendDml;
+        if (gpu && dml != null) {
+          // What DirectML asks for: one step at a time, no memory pattern.
+          ort.check(ort.setSessionExecutionMode(opts, 0 /* SEQUENTIAL */));
+          ort.check(ort.disableMemPattern(opts));
+          ort.check(dml(opts, 0));
         }
         final Pointer<Void> p = Platform.isWindows
             ? path.toNativeUtf16(allocator: arenaAlloc).cast()

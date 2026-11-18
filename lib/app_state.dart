@@ -7,6 +7,7 @@ import 'services/downloads_watcher.dart';
 import 'services/fusion/fusion_jobs.dart';
 import 'services/sound_service.dart';
 import 'services/library_service.dart';
+import 'services/output_profiles.dart';
 import 'services/separation_service.dart';
 import 'services/settings_service.dart';
 import 'services/sync_service.dart';
@@ -34,3 +35,6 @@ CompactWindow? compactWindow;
 
 /// "Escuchando …" in Discord (Windows and Linux only).
 DiscordPresence? discordPresence;
+
+/// The sound that each output keeps (Android and Linux).
+OutputProfiles? outputs;

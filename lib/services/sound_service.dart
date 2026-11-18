@@ -134,6 +134,33 @@ class SoundService extends ChangeNotifier {
 
   // ------------------------------------------------------------- changes
 
+  /// The sound settings that each output keeps (see OutputProfiles).
+  Map<String, dynamic> snapshot() => {
+    'eqOn': enabled,
+    'eqGains': gains,
+    'eqPreset': preset,
+    'realceOn': realceOn,
+    'realceAmount': realceAmount,
+    'spaceOn': spaceOn,
+    'spaceAmount': spaceAmount,
+  };
+
+  /// Puts back what [snapshot] gave, all at once.
+  Future<void> restore(Map<String, dynamic> p) async {
+    final g = (p['eqGains'] as List?)
+        ?.map((e) => (e as num).toDouble())
+        .toList();
+    if (g != null && g.length == bands.length) settings.eqGains = g;
+    settings.eqEnabled = p['eqOn'] as bool? ?? false;
+    settings.eqPreset = p['eqPreset'] as String? ?? 'Plano';
+    settings.realceOn = p['realceOn'] as bool? ?? false;
+    settings.realceAmount = (p['realceAmount'] as num?)?.toDouble() ?? 0.6;
+    settings.spaceOn = p['spaceOn'] as bool? ?? false;
+    settings.spaceAmount = (p['spaceAmount'] as num?)?.toDouble() ?? 0.5;
+    notifyListeners();
+    await _apply();
+  }
+
   Future<void> init() async {
     if (realceOn || spaceOn || eqActive) await _apply();
   }

@@ -19,6 +19,7 @@ import 'services/sound_service.dart';
 import 'services/library_service.dart';
 import 'services/mpv_tuning.dart';
 import 'services/online_tags.dart';
+import 'services/output_profiles.dart';
 import 'services/power.dart';
 import 'services/settings_service.dart';
 import 'services/sync_service.dart';
@@ -77,6 +78,12 @@ Future<void> main(List<String> args) async {
     }
   };
   unawaited(sound.init());
+  // Each output (speaker, headphones, Bluetooth, the car) keeps its sound.
+  final outputSource = sondaTestMode ? null : OutputSource.forPlatform();
+  if (outputSource != null) {
+    outputs = OutputProfiles(settings, sound, outputSource);
+    unawaited(outputs!.start());
+  }
 
   player = await AudioService.init(
     builder: () => MusicHandler(library, settings, sound),

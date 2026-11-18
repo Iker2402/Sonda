@@ -6,6 +6,12 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.22.0': [
+    'Android Auto: Sonda sale en la pantalla del coche, con Inicio (Mezclar todo, favoritas, añadidas hace poco y las más escuchadas), tus listas, artistas y álbumes, con sus portadas. Puedes buscar y pedir por voz «Pon … en Sonda» (un artista, una lista o una canción). Al arrancar el coche, te ofrece seguir con lo que sonaba.',
+    'Como Sonda no viene de Google Play, la primera vez hay que dejar que Android Auto la muestre: abre los ajustes de Android Auto (en el móvil, Ajustes › Dispositivos conectados › Android Auto), toca diez veces «Versión», y luego en el menú de los tres puntos › ajustes para desarrolladores, activa «Fuentes desconocidas».',
+    'Cada salida con su sonido: el altavoz del móvil, los auriculares con cable, cada aparato Bluetooth (el coche, unos cascos, un altavoz) y el USB guardan su propio ecualizador, Realce y sonido 360°, y al cambiar de uno a otro vuelve el suyo solo. Una salida nueva empieza con lo que tenías puesto, y con todo apagado el sonido sale tal cual, sin tocarlo. También en Linux; en Windows llegará más adelante. Se quita en Ajustes › «Sonido según por dónde suene».',
+    'PC con Windows: Demucs, el separador de la Fusión, usa la tarjeta gráfica (NVIDIA, AMD o Intel) y suele ir mucho más rápido. Si la tarjeta no puede, lo hace el procesador como antes. Se quita en Ajustes › Fusión.',
+  ],
   '1.21.0': [
     'Sincronización sola: después de sincronizar una vez con el código, los dos dispositivos quedan emparejados y se sincronizan solos cada vez que los dos tienen Sonda abierta en la misma wifi (en el móvil, con Sonda en pantalla). Las favoritas y las listas se quedan con el último cambio, y lo que borras en uno ya no vuelve desde el otro. Se quita o se olvida un dispositivo en «Sincronizar por Wi-Fi».',
     'Actualizaciones desde Sonda: en Ajustes › Acerca de, «Buscar actualizaciones» mira si hay una versión nueva, te cuenta qué trae y la instala con un toque. El móvil te pide confirmar; en el PC Sonda se cierra y se abre ya actualizada. Como el repositorio es privado, hace falta poner una vez tu clave de GitHub (los pasos están en la misma pantalla). Con ella, Sonda también te avisa sola de las versiones nuevas.',
