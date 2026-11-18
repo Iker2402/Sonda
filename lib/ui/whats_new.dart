@@ -14,7 +14,7 @@ const changelog = <String, List<String>>{
   ],
   '1.21.0': [
     'Sincronización sola: después de sincronizar una vez con el código, los dos dispositivos quedan emparejados y se sincronizan solos cada vez que los dos tienen Sonda abierta en la misma wifi (en el móvil, con Sonda en pantalla). Las favoritas y las listas se quedan con el último cambio, y lo que borras en uno ya no vuelve desde el otro. Se quita o se olvida un dispositivo en «Sincronizar por Wi-Fi».',
-    'Actualizaciones desde Sonda: en Ajustes › Acerca de, «Buscar actualizaciones» mira si hay una versión nueva, te cuenta qué trae y la instala con un toque. El móvil te pide confirmar; en el PC Sonda se cierra y se abre ya actualizada. Como el repositorio es privado, hace falta poner una vez tu clave de GitHub (los pasos están en la misma pantalla). Con ella, Sonda también te avisa sola de las versiones nuevas.',
+    'Actualizaciones desde Sonda: en Ajustes › Acerca de, «Buscar actualizaciones» mira si hay una versión nueva, te cuenta qué trae y la instala con un toque. El móvil te pide confirmar; en el PC Sonda se cierra y se abre ya actualizada. Además, Sonda te avisa sola de las versiones nuevas al abrirla (se quita en el mismo sitio).',
     'PC: miniventana. Un reproductor pequeño, siempre encima de las demás ventanas, con la portada y los botones. Se abre desde la canción que suena, desde el icono junto al reloj o en Ajustes, y se mueve arrastrándolo.',
     'PC: letra flotante. Una franja siempre encima con la línea de la letra que se está cantando y la siguiente, para seguirla mientras trabajas o juegas.',
     'PC: Discord. Si lo activas en Ajustes, tus amigos ven en tu perfil «Escuchando» con la canción, el artista y la barra de tiempo. Se quita al pausar.',
