@@ -13,8 +13,20 @@ import 'mpv_tuning.dart';
 ///  - Android/iOS: `video_player` (ExoPlayer), light and battery friendly.
 ///  - Windows/Linux: media_kit (libmpv), already present for audio.
 abstract class VideoBackend {
-  static VideoBackend create() =>
-      Platform.isAndroid || Platform.isIOS ? _ExoBackend() : _MpvBackend();
+  static VideoBackend create() {
+    final b = Platform.isAndroid || Platform.isIOS
+        ? _ExoBackend()
+        : _MpvBackend();
+    alive.add(b);
+    return b;
+  }
+
+  /// The engines open right now (the automatic tester reads what each one
+  /// is doing with [debugState]).
+  static final alive = <VideoBackend>{};
+
+  /// One line: size, playing or not, position and, on PC, the picture.
+  String get debugState;
 
   VoidCallback? onCompleted;
   bool playingAtDispose = false;
@@ -163,12 +175,22 @@ class _ExoBackend extends VideoBackend {
   @override
   Future<void> setSpeed(double v) => _c?.setPlaybackSpeed(v) ?? Future.value();
 
+  @override
+  String get debugState {
+    final v = _c?.value;
+    if (v == null) return 'exo cerrado';
+    return 'exo ${v.size.width.round()}x${v.size.height.round()} '
+        '${v.isPlaying ? 'sonando' : 'parado'} ${v.position.inMilliseconds} ms'
+        '${v.hasError ? ' error ${v.errorDescription}' : ''}';
+  }
+
   bool _disposed = false;
 
   @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    VideoBackend.alive.remove(this);
     playingAtDispose = playing;
     _c?.removeListener(_onTick);
     _c?.dispose();
@@ -272,12 +294,19 @@ class _MpvBackend extends VideoBackend {
   @override
   Future<void> setSpeed(double v) => _p.setRate(v);
 
+  @override
+  String get debugState =>
+      'mpv ${_p.state.width}x${_p.state.height} '
+      '${playing ? 'sonando' : 'parado'} ${position.inMilliseconds} ms, '
+      'imagen ${_vc.id.value} ${_vc.rect.value?.size}';
+
   bool _disposed = false;
 
   @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    VideoBackend.alive.remove(this);
     playingAtDispose = _p.state.playing;
     _sub?.cancel();
     _sizeSub?.cancel();

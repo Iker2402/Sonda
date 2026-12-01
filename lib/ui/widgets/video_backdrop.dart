@@ -157,7 +157,7 @@ class _Picture extends StatelessWidget {
     // Ajustes > Difuminado del vídeo de fondo (0 = nítido). The filter
     // stays in the tree (only disabled) so the video is not reloaded when
     // the slider passes through 0.
-    Widget picture = ImageFiltered(
+    final filtered = ImageFiltered(
       enabled: blur > 0,
       imageFilter: ui.ImageFilter.blur(
         sigmaX: blur > 0 ? blur : 0.01,
@@ -166,25 +166,28 @@ class _Picture extends StatelessWidget {
       ),
       child: NowPlayingVideo(song: song, decorative: true, lowRes: !highRes),
     );
-    if (!highRes) {
-      picture = LayoutBuilder(
-        builder: (context, box) => Transform.scale(
-          scale: k,
-          alignment: Alignment.topLeft,
-          // With a filter quality the small picture is drawn first and
-          // then enlarged as an image (instead of drawing it large).
-          filterQuality: FilterQuality.medium,
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: SizedBox(
-              width: box.maxWidth / k,
-              height: box.maxHeight / k,
-              child: picture,
+    // (1.22.1) The small picture is its own variable: the builder below
+    // runs later, and reading `picture` there gave it itself as its child,
+    // an endless loop that left the background without its video.
+    final Widget picture = highRes
+        ? filtered
+        : LayoutBuilder(
+            builder: (context, box) => Transform.scale(
+              scale: k,
+              alignment: Alignment.topLeft,
+              // With a filter quality the small picture is drawn first and
+              // then enlarged as an image (instead of drawing it large).
+              filterQuality: FilterQuality.medium,
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: box.maxWidth / k,
+                  height: box.maxHeight / k,
+                  child: filtered,
+                ),
+              ),
             ),
-          ),
-        ),
-      );
-    }
+          );
     return IgnorePointer(
       // The blur spreads past the edges; the clip keeps it (untinted) from
       // showing as a dark strip around the page.

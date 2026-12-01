@@ -200,6 +200,12 @@ jobs:
       - name: Probador automático (Windows)
         if: github.event_name != 'push'
         run: flutter test integration_test/app_test.dart -d windows --dart-define=SONDA_TEST=true
+      # Los vídeos se tienen que ver, no solo descodificar: uno que parpadea
+      # en verde y magenta, mirando la pantalla de verdad (fondo, portada
+      # viva y pantalla completa). Corre aunque falle el anterior.
+      - name: Probador de los vídeos (Windows)
+        if: ${{ !cancelled() && github.event_name != 'push' }}
+        run: flutter test integration_test/video_test.dart -d windows --dart-define=SONDA_TEST=true
       # La Fusión separa voz y música con las DLL que van en el exe y el
       # modelo de alta calidad (el que usa el PC por defecto).
       - name: Caché del modelo de separación de alta calidad
@@ -390,7 +396,9 @@ jobs:
           target: google_apis
           disk-size: 4G
           disable-animations: true
-          script: flutter test integration_test/app_test.dart --dart-define=SONDA_TEST=true
+          # Los dos probadores aunque falle el primero; el paso falla si falla
+          # cualquiera.
+          script: flutter test integration_test/video_test.dart --dart-define=SONDA_TEST=true; v=$?; flutter test integration_test/app_test.dart --dart-define=SONDA_TEST=true; a=$?; exit $((v + a))
 
   # Mac e iPhone, solo a mano (Actions › Compilar app › Run workflow): los
   # minutos de macOS cuentan x10 en un repositorio privado. Sin cuenta de
