@@ -263,11 +263,11 @@ jobs:
           New-Item -ItemType Directory -Force dml | Out-Null
           Copy-Item ort-dml/runtimes/win-x64/native/onnxruntime.dll dml/onnxruntime_dml.dll
           Copy-Item directml/bin/x64-win/DirectML.dll dml/DirectML.dll
-      # Los servidores de GitHub no tienen tarjeta gráfica (DirectML usa la
-      # de software si puede): un fallo aquí avisa pero no para la versión.
+      # Los servidores de GitHub no tienen tarjeta gráfica: la prueba mira
+      # que las DLL cargan y que, sin tarjeta, el error es limpio (la app
+      # separa entonces con el procesador).
       - name: Separar en la tarjeta gráfica (prueba)
         if: github.event_name != 'push'
-        continue-on-error: true
         env:
           SONDA_SHERPA_LIB: build/windows/x64/runner/Debug/sherpa-onnx-c-api.dll
           SONDA_ORT_DML: dml/onnxruntime_dml.dll

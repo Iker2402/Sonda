@@ -157,19 +157,30 @@ class _SongsTabState extends State<SongsTab> {
                   padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
                   child: Row(
                     children: [
-                      for (final f in _Filter.values) ...[
-                        ChoiceChip(
-                          label: Text(switch (f) {
-                            _Filter.todas => 'Todas',
-                            _Filter.favoritas => 'Favoritas',
-                            _Filter.videos => 'Vídeos',
-                          }),
-                          selected: _filter == f,
-                          onSelected: (_) => setState(() => _filter = f),
+                      // On a narrow phone the chips scroll instead of
+                      // overflowing.
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              for (final f in _Filter.values) ...[
+                                ChoiceChip(
+                                  label: Text(switch (f) {
+                                    _Filter.todas => 'Todas',
+                                    _Filter.favoritas => 'Favoritas',
+                                    _Filter.videos => 'Vídeos',
+                                  }),
+                                  selected: _filter == f,
+                                  onSelected: (_) =>
+                                      setState(() => _filter = f),
+                                ),
+                                const SizedBox(width: 8),
+                              ],
+                            ],
+                          ),
                         ),
-                        const SizedBox(width: 8),
-                      ],
-                      const Spacer(),
+                      ),
                       Text(
                         '${songs.length}',
                         style: theme.textTheme.labelLarge,

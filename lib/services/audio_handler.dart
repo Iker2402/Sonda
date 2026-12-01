@@ -1046,6 +1046,10 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
         p.processingState == ProcessingState.loading) {
       return;
     }
+    // A song loaded while this waits (quick taps on «Mezclar», next, a
+    // crossfade) brings its own sync: this one stops, so it never touches
+    // the new song's list.
+    final load = _loadToken;
     final want = _gaplessTarget();
     final wantId = want == null ? null : _songs[want].id;
     final count = p.audioSources.length;
@@ -1056,6 +1060,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     if (queued) {
       _forgetGapless();
       await p.removeAudioSourceRange(cur + 1, count);
+      if (load != _loadToken) return;
     }
     if (want == null || !identical(p, _player) || _fading) {
       _scheduleCrossfade(); // back to a normal crossfade, if it is on

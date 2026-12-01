@@ -26,6 +26,7 @@ import 'package:sonda/services/playlist_import.dart';
 import 'package:sonda/services/sound_service.dart';
 import 'package:sonda/test_mode.dart';
 import 'package:sonda/ui/duplicates_screen.dart';
+import 'package:sonda/ui/home_tab.dart';
 import 'package:sonda/ui/settings_screen.dart';
 import 'package:sonda/ui/widgets/living_cover.dart';
 import 'package:sonda/ui/widgets/mini_player.dart';
@@ -201,6 +202,14 @@ void main() {
     for (final tab in ['Canciones', 'Listas', 'Inicio']) {
       await tester.tap(find.text(tab).last);
       await _pumpFor(tester, const Duration(seconds: 2));
+    }
+    // On a small phone the newest songs are further down the page.
+    final home = find
+        .descendant(of: find.byType(HomeTab), matching: find.byType(Scrollable))
+        .first;
+    for (var i = 0; i < 20 && find.text('Uno').evaluate().isEmpty; i++) {
+      await tester.drag(home, const Offset(0, -200));
+      await _pumpFor(tester, const Duration(milliseconds: 300));
     }
     expect(find.text('Uno'), findsWidgets, reason: 'Inicio muestra lo último');
 

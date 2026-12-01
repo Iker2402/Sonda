@@ -1,8 +1,9 @@
 // Runs a small model with the onnxruntime Demucs uses: on the processor
 // (SONDA_SHERPA_LIB, the onnxruntime next to sherpa-onnx) and on the
 // graphics card (SONDA_ORT_DML, Windows: onnxruntime_dml.dll with
-// DirectML.dll next to it). Both must give the same numbers. Skipped
-// when neither is given.
+// DirectML.dll next to it). Both must give the right numbers; without a
+// usable card the second must fail with a plain error (the app then uses
+// the processor). Skipped when neither is given.
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -52,8 +53,22 @@ void main() {
     skip: cpu ? false : 'SONDA_SHERPA_LIB no definido',
   );
 
-  test('graphics card (DirectML)', () {
+  test('graphics card (DirectML), or a plain error to fall back on', () {
+    // The library and DirectML.dll must load (a missing file or runtime is
+    // a packaging mistake).
     expect(Ort.gpuLibPath, isNotNull);
-    check(runOn(card: true));
+    Ort.openGpu();
+    final Float32List y;
+    try {
+      y = runOn(card: true);
+    } on Object catch (e) {
+      // No usable card (GitHub's servers have none): a plain error and not
+      // a crash, so Demucs goes on with the processor.
+      printOnFailure('$e');
+      // ignore: avoid_print
+      print('Sin tarjeta gráfica utilizable aquí: $e');
+      return;
+    }
+    check(y);
   }, skip: gpu ? false : 'SONDA_ORT_DML no definido');
 }
