@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart' as mk;
@@ -23,6 +24,9 @@ abstract class VideoBackend {
   /// player. Otherwise Android pauses the song as soon as the preview starts.
   /// [exact] is for picking a frame: every frame decoded in full and seeks
   /// landing on the exact frame (PC only).
+  /// [lowRes] is for the blurred background: the picture is drawn at a
+  /// third of its size (PC only; on Android the phone's chip already
+  /// scales it for free). Nobody sees the difference under the blur.
   Future<void> open(
     String path, {
     required Duration startAt,
@@ -30,6 +34,7 @@ abstract class VideoBackend {
     bool play = true,
     bool silent = false,
     bool exact = false,
+    bool lowRes = false,
   });
   Widget buildView({BoxFit fit = BoxFit.contain});
   Duration get position;
@@ -77,6 +82,7 @@ class _ExoBackend extends VideoBackend {
     bool play = true,
     bool silent = false,
     bool exact = false,
+    bool lowRes = false,
   }) async {
     final c = VideoPlayerController.file(
       File(path),
@@ -174,15 +180,23 @@ class _ExoBackend extends VideoBackend {
 
 class _MpvBackend extends VideoBackend {
   late final mk.Player _p = mk.Player();
-  // Linux is only used for development, often without a GPU.
+  // The graphics card draws the picture and decodes the video. On Linux
+  // (since 1.19) only when the system has one: without a GPU driver the
+  // OpenGL path hangs the window, so the picture is drawn by the processor.
   late final mkv.VideoController _vc = mkv.VideoController(
     _p,
     configuration: mkv.VideoControllerConfiguration(
-      enableHardwareAcceleration: !Platform.isLinux,
+      enableHardwareAcceleration: !Platform.isLinux || _linuxHasGpu,
     ),
   );
+
+  static final bool _linuxHasGpu = Directory('/dev/dri').existsSync();
   bool _done = false;
   StreamSubscription<bool>? _sub;
+  StreamSubscription<mk.VideoParams>? _sizeSub;
+
+  /// Share of the video's size the picture is drawn at with `lowRes`.
+  static const _lowResScale = 1 / 3;
 
   @override
   Future<void> open(
@@ -192,9 +206,25 @@ class _MpvBackend extends VideoBackend {
     bool play = true,
     bool silent = false,
     bool exact = false,
+    bool lowRes = false,
   }) async {
     // The controller must exist before open(): it enables video decoding.
     _vc;
+    if (lowRes) {
+      // media_kit sets the picture to the video's full size as soon as it
+      // knows it; a moment later it is made smaller, keeping its shape.
+      _sizeSub = _p.stream.videoParams.listen((v) {
+        final w = v.dw ?? 0, h = v.dh ?? 0;
+        if (w <= 0 || h <= 0) return;
+        final sideways = v.rotate == 90 || v.rotate == 270;
+        Future<void>.delayed(const Duration(milliseconds: 300), () {
+          if (_disposed) return;
+          final sw = max(64, ((sideways ? h : w) * _lowResScale).round());
+          final sh = max(36, ((sideways ? w : h) * _lowResScale).round());
+          _vc.setSize(width: sw, height: sh).catchError((_) {});
+        });
+      });
+    }
     await tuneMpv(_p, decorativeVideo: silent && !exact);
     final np = _p.platform;
     if (np is mk.NativePlayer) {
@@ -250,6 +280,7 @@ class _MpvBackend extends VideoBackend {
     _disposed = true;
     playingAtDispose = _p.state.playing;
     _sub?.cancel();
+    _sizeSub?.cancel();
     _p.dispose();
   }
 }

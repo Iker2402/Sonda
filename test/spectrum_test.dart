@@ -58,4 +58,37 @@ void main() {
       expect(out2.every((v) => v == 0), isTrue);
     },
   );
+
+  group('where the music really starts and ends (smart crossfade)', () {
+    // 25 frames a second, 2 bands + the level of each frame (0..255).
+    SpectrumData song(List<int> levels) {
+      final frames = Uint8List(levels.length * 3);
+      for (var i = 0; i < levels.length; i++) {
+        frames[i * 3 + 2] = levels[i];
+      }
+      return SpectrumData.fromFrames(fps: 25, bands: 2, frames: frames);
+    }
+
+    test('a song that plays to the end has no early end', () {
+      final d = song(List.filled(25 * 30, 180));
+      expect(d.musicalEnd, isNull);
+      expect(d.musicalStart, isNull);
+    });
+
+    test('a long silent tail ends where the music does', () {
+      // 25 s of music, then 6 s of silence (a hidden track after it...).
+      final d = song([...List.filled(25 * 25, 180), ...List.filled(25 * 6, 2)]);
+      expect(d.musicalEnd!.inMilliseconds, closeTo(25300, 80));
+    });
+
+    test('a silent start is skipped, a short one is not', () {
+      final late = song([
+        ...List.filled(25 * 2, 0),
+        ...List.filled(25 * 30, 180),
+      ]);
+      expect(late.musicalStart!.inMilliseconds, closeTo(1850, 80));
+      final soon = song([...List.filled(5, 0), ...List.filled(25 * 30, 180)]);
+      expect(soon.musicalStart, isNull);
+    });
+  });
 }

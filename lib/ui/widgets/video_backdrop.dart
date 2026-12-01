@@ -141,10 +141,50 @@ class _Picture extends StatelessWidget {
   const _Picture({super.key, required this.song});
   final Song song;
 
+  /// How much smaller the background video is drawn without «alta
+  /// resolución».
+  static const _lowResFactor = 3.0;
+
   @override
   Widget build(BuildContext context) {
     final tint = Theme.of(context).colorScheme.surface;
-    final blur = settings.backdropBlur;
+    final highRes = settings.backdropHighRes;
+    // Ajustes > Vídeo de fondo en alta resolución. Off, the video and its
+    // blur are drawn at a third of the screen's size and then stretched:
+    // under the blur it looks the same, for about a ninth of the work.
+    final k = highRes ? 1.0 : _lowResFactor;
+    final blur = settings.backdropBlur / k;
+    // Ajustes > Difuminado del vídeo de fondo (0 = nítido). The filter
+    // stays in the tree (only disabled) so the video is not reloaded when
+    // the slider passes through 0.
+    Widget picture = ImageFiltered(
+      enabled: blur > 0,
+      imageFilter: ui.ImageFilter.blur(
+        sigmaX: blur > 0 ? blur : 0.01,
+        sigmaY: blur > 0 ? blur : 0.01,
+        tileMode: TileMode.clamp,
+      ),
+      child: NowPlayingVideo(song: song, decorative: true, lowRes: !highRes),
+    );
+    if (!highRes) {
+      picture = LayoutBuilder(
+        builder: (context, box) => Transform.scale(
+          scale: k,
+          alignment: Alignment.topLeft,
+          // With a filter quality the small picture is drawn first and
+          // then enlarged as an image (instead of drawing it large).
+          filterQuality: FilterQuality.medium,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: box.maxWidth / k,
+              height: box.maxHeight / k,
+              child: picture,
+            ),
+          ),
+        ),
+      );
+    }
     return IgnorePointer(
       // The blur spreads past the edges; the clip keeps it (untinted) from
       // showing as a dark strip around the page.
@@ -152,18 +192,7 @@ class _Picture extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // Ajustes > Difuminado del vídeo de fondo (0 = nítido). The
-            // filter stays in the tree (only disabled) so the video is not
-            // reloaded when the slider passes through 0.
-            ImageFiltered(
-              enabled: blur > 0,
-              imageFilter: ui.ImageFilter.blur(
-                sigmaX: blur > 0 ? blur : 0.01,
-                sigmaY: blur > 0 ? blur : 0.01,
-                tileMode: TileMode.clamp,
-              ),
-              child: NowPlayingVideo(song: song, decorative: true),
-            ),
+            picture,
             DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(

@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../models/song.dart';
+import 'car_browser.dart';
 import 'sound_service.dart';
 import 'library_service.dart';
 import 'power.dart';
@@ -49,6 +50,8 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     );
     settings.addListener(_applySettings);
     _applySettings();
+    // Album loudness is worked out again when the library changes.
+    library.addListener(_albumLoudness.clear);
     // The boost reached the sound chain: the volume follows it.
     sound.addListener(_applyVolumeNow);
     Power.instance.addListener(_wakeTicker);
@@ -157,11 +160,66 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
   static const targetLoudnessDb = -16.0;
 
   /// Automatic level correction for [s] in dB (0 when unknown or disabled).
+  ///
+  /// Songs of the same album heard one after another share one correction
+  /// (the album's), so the album keeps the differences its artist gave it.
   double normalizationDb(Song? s) {
-    if (!settings.normalizeVolume) return 0;
-    final l = s?.loudnessDb;
+    if (!settings.normalizeVolume || s == null) return 0;
+    var l = s.loudnessDb;
     if (l == null || l <= SpectrumData.silentDb + 1) return 0;
+    if (settings.normalizeAlbums && _albumRunIds.contains(s.id)) {
+      l = _albumLoudnessDb(s) ?? l;
+    }
     return (targetLoudnessDb - l).clamp(-15.0, 12.0);
+  }
+
+  // ---------------------------------------------------- album loudness
+
+  /// The same album: same album name and artist (ignoring case).
+  static String? albumKey(Song? s) {
+    final a = s?.album.trim().toLowerCase() ?? '';
+    if (a.isEmpty) return null;
+    return '${s!.artist.trim().toLowerCase()}|$a';
+  }
+
+  /// Songs of the queue next to another song of their album.
+  Set<String> _albumRunIds = const {};
+
+  /// Loudness of each album (energy average of its analysed songs).
+  final Map<String, double> _albumLoudness = {};
+
+  double? _albumLoudnessDb(Song s) {
+    final key = albumKey(s);
+    if (key == null) return null;
+    if (_albumLoudness.isEmpty) {
+      final sums = <String, (double, int)>{};
+      for (final x in library.allSongs) {
+        final k = albumKey(x);
+        final l = x.loudnessDb;
+        if (k == null || l == null || l <= SpectrumData.silentDb + 1) continue;
+        final (sum, n) = sums[k] ?? (0.0, 0);
+        sums[k] = (sum + pow(10, l / 10), n + 1);
+      }
+      sums.forEach((k, v) {
+        if (v.$2 >= 2) _albumLoudness[k] = 10 * log(v.$1 / v.$2) / ln10;
+      });
+      // Remember that this was worked out, even with no album at all.
+      _albumLoudness.putIfAbsent('', () => 0);
+    }
+    return _albumLoudness[key];
+  }
+
+  Set<String> _findAlbumRuns() {
+    final ids = <String>{};
+    for (var i = 0; i + 1 < _songs.length; i++) {
+      final k = albumKey(_songs[i]);
+      if (k != null && k == albumKey(_songs[i + 1])) {
+        ids
+          ..add(_songs[i].id)
+          ..add(_songs[i + 1].id);
+      }
+    }
+    return ids;
   }
 
   /// Linear volume [s] should play at, before any limit: master volume x
@@ -402,6 +460,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
   void _applySettings() {
     _applyFocusMode();
     _scheduleCrossfade();
+    _syncGapless();
     if (!kIsWeb && Platform.isAndroid) {
       for (final p in _players) {
         p.setSkipSilenceEnabled(settings.skipSilence).catchError((_) {});
@@ -448,9 +507,13 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
           _onCompleted();
         }
       }),
+      p.currentIndexStream.listen((ci) {
+        if (current()) _onPlayerIndex(p, ci);
+      }),
       p.durationStream.listen((d) {
-        if (!current() || d == null) return;
+        if (!current() || d == null || _engineAhead(p)) return;
         _scheduleCrossfade();
+        _syncGapless();
         final s = currentSong.value;
         if (s != null) {
           library.setDuration(s, d);
@@ -469,6 +532,8 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
   /// closed completely.
   Future<void> _recreatePlayers() async {
     _completeFadeNow();
+    _forgetGapless();
+    _playingTag = null;
     final speed = _player.speed;
     final old = List.of(_players);
     for (var i = 0; i < _players.length; i++) {
@@ -509,13 +574,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     _original = List.of(songs);
     final wantShuffle = shuffle ?? false;
     if (wantShuffle && start == 0) {
-      final mixed = List.of(songs)..shuffle();
-      // Mixing again should not start with the song that is already on.
-      final now = currentSong.value;
-      if (mixed.length > 1 && mixed.first.id == now?.id) {
-        mixed.add(mixed.removeAt(0));
-      }
-      _songs = mixed;
+      _songs = _mixed(songs);
       _index = 0;
     } else if (wantShuffle) {
       final first = songs[start.clamp(0, songs.length - 1)];
@@ -581,9 +640,38 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     return setRepeatMode(next);
   }
 
-  Future<void> toggleShuffle() => setShuffleMode(
-    shuffleOn ? AudioServiceShuffleMode.none : AudioServiceShuffleMode.all,
-  );
+  /// All of [songs] in a new random order. It never starts with the song
+  /// that is on, so mixing again always sounds like a change.
+  List<Song> _mixed(List<Song> songs) {
+    final mixed = List.of(songs)..shuffle();
+    final now = currentSong.value;
+    if (mixed.length > 1 && mixed.first.id == now?.id) {
+      mixed.add(mixed.removeAt(0));
+    }
+    return mixed;
+  }
+
+  /// «Mezclar» in the player: every song of the queue goes to a new place
+  /// (a different order each time it is pressed, the song that was on
+  /// included) and the first one of the new order plays.
+  Future<void> mixQueue() async {
+    if (_original.isEmpty) return;
+    _songs = _mixed(_original);
+    _index = 0;
+    _setShuffleFlag(true);
+    _publishQueue();
+    await _playIndex(0);
+  }
+
+  /// Back to the order the songs had before mixing; the song on goes on.
+  void unmixQueue() {
+    final current = currentSong.value;
+    _songs = List.of(_original);
+    _index = current != null ? _songs.indexOf(current) : -1;
+    _setShuffleFlag(false);
+    _publishQueue();
+    _broadcast();
+  }
 
   /// Sleep timer. [d] null cancels. [endOfSong] pauses when the current song ends.
   ///
@@ -610,6 +698,8 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
       _sleepFadeTimer = Timer(startIn, _startSleepFade);
     }
     sleepTick.value++;
+    // «Al acabar la canción» must not run into the next one.
+    _syncGapless();
   }
 
   /// How long the volume takes to go down before the timer stops it.
@@ -693,9 +783,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
   Future<void> skipToNext() async {
     final next = _nextIndex(auto: false);
     if (next == null) return;
-    if (settings.crossfadeOnSkip &&
-        settings.crossfadeSeconds > 0 &&
-        _player.playing) {
+    if (settings.crossfadeOnSkip && _crossfadeAllowed && _player.playing) {
       await _crossfadeTo(next, seconds: min(3.0, settings.crossfadeSeconds));
     } else {
       await _playIndex(next);
@@ -718,6 +806,46 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     await _playIndex(_index - 1);
   }
 
+  // ------------------------------------------------- Android Auto, voice
+
+  late final CarBrowser _car = CarBrowser(library);
+
+  @override
+  Future<List<MediaItem>> getChildren(
+    String parentMediaId, [
+    Map<String, dynamic>? options,
+  ]) async => _car.children(parentMediaId, current: currentSong.value);
+
+  @override
+  Future<MediaItem?> getMediaItem(String mediaId) async => _car.item(mediaId);
+
+  @override
+  Future<List<MediaItem>> search(
+    String query, [
+    Map<String, dynamic>? extras,
+  ]) async => _car.search(query);
+
+  @override
+  Future<void> playFromMediaId(
+    String mediaId, [
+    Map<String, dynamic>? extras,
+  ]) async {
+    final what = _car.toPlay(mediaId);
+    if (what == null) return;
+    await playSongs(what.songs, start: what.start, shuffle: what.shuffle);
+  }
+
+  /// «Ok Google, pon … en Sonda».
+  @override
+  Future<void> playFromSearch(
+    String query, [
+    Map<String, dynamic>? extras,
+  ]) async {
+    final what = _car.fromVoice(query);
+    if (what == null) return;
+    await playSongs(what.songs, start: what.start, shuffle: what.shuffle);
+  }
+
   @override
   Future<void> skipToQueueItem(int index) async {
     if (index < 0 || index >= _songs.length) return;
@@ -728,25 +856,17 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
   Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) async {
     playbackState.add(playbackState.value.copyWith(repeatMode: repeatMode));
     settings.repeatMode = repeatMode.name;
+    _syncGapless();
   }
 
+  /// The shuffle button of the notification, the lock screen or the car.
   @override
   Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) async {
-    final on = shuffleMode != AudioServiceShuffleMode.none;
-    final current = currentSong.value;
-    if (on) {
-      final rest = List.of(_original);
-      if (current != null) rest.remove(current);
-      rest.shuffle();
-      _songs = [?current, ...rest];
-      _index = current != null ? 0 : -1;
+    if (shuffleMode == AudioServiceShuffleMode.none) {
+      unmixQueue();
     } else {
-      _songs = List.of(_original);
-      _index = current != null ? _songs.indexOf(current) : -1;
+      await mixQueue();
     }
-    _setShuffleFlag(on);
-    _publishQueue();
-    _broadcast();
   }
 
   @override
@@ -796,6 +916,8 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
   }) async {
     if (i < 0 || i >= _songs.length) return;
     _completeFadeNow();
+    _forgetGapless();
+    _playingTag = null;
     final token = ++_loadToken;
     _index = i;
     final song = _songs[i];
@@ -812,6 +934,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
       if (token != _loadToken) return;
       lastError.value = null;
       if (autoplay) unawaited(_player.play());
+      _syncGapless();
       if (fadeInMs > 0) {
         final p = _player;
         final sw = Stopwatch()..start();
@@ -833,6 +956,246 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     }
   }
 
+  // ------------------------------------------------------------ gapless
+
+  /// Crossfade on, and possible: the PC's exclusive mode lets only one
+  /// player use the sound card, so songs follow each other with no gap.
+  bool get _crossfadeAllowed =>
+      settings.crossfadeSeconds > 0 && !sound.exclusive;
+
+  /// The next song, already waiting inside the playing engine (by its tag)
+  /// so it starts on the exact sample the current one ends: no gap, no
+  /// click, like a live album or a DJ mix should sound.
+  String? _gaplessTag;
+  String? _gaplessSongId;
+  int _gaplessSerial = 0;
+  Future<void> _gaplessOps = Future.value();
+
+  void _forgetGapless() {
+    _gaplessTag = null;
+    _gaplessSongId = null;
+  }
+
+  /// The tag of the engine's item that is playing now: null for a song
+  /// loaded on its own (always the first item), the queued tag after a
+  /// change with no gap. The engine's own index can lag behind the list on
+  /// the phone (ExoPlayer tells it later), so the list is read by tags.
+  String? _playingTag;
+
+  /// The engine's state, for the automatic tester's error messages.
+  @visibleForTesting
+  String get engineDebug {
+    final p = _player;
+    List<String?> tags;
+    try {
+      tags = [for (final s in p.sequence) s.tag as String?];
+    } catch (_) {
+      tags = const [];
+    }
+    return 'cancion=${currentSong.value?.title} indice=${p.currentIndex} '
+        'lista=$tags sonando=$_playingTag siguiente=$_gaplessTag '
+        'estado=${p.processingState.name} pos=${p.position.inMilliseconds} '
+        'play=${p.playing}';
+  }
+
+  /// Where the playing item is in [p]'s list.
+  int _playingPos(AudioPlayer p) {
+    final tag = _playingTag;
+    if (tag == null) return 0;
+    try {
+      final i = p.sequence.indexWhere((s) => s.tag == tag);
+      if (i >= 0) return i;
+    } catch (_) {}
+    return p.currentIndex ?? 0;
+  }
+
+  /// The song that should follow the current one with no gap, if any:
+  /// every song with the crossfade off; with it on, the next song of the
+  /// same album (an album flows on with no fade) and songs too short to
+  /// fade.
+  int? _gaplessTarget() {
+    if (_index < 0 || _index >= _songs.length || sleepAtEndOfSong) return null;
+    final next = _nextIndex(auto: true);
+    if (next == null) return null;
+    if (!_crossfadeAllowed) return next;
+    final key = albumKey(_songs[_index]);
+    if (key != null && next != _index && key == albumKey(_songs[next])) {
+      return next;
+    }
+    final d = _player.duration;
+    if (d != null && d.inMilliseconds < settings.crossfadeSeconds * 3000) {
+      return next;
+    }
+    return null;
+  }
+
+  /// Puts the right next song inside the playing engine (or takes it out),
+  /// after anything that changes what comes next: queue, repetition,
+  /// sleep timer, settings, a new song.
+  void _syncGapless() {
+    _gaplessOps = _gaplessOps
+        .then((_) => _doSyncGapless())
+        .catchError((Object e) => debugPrint('Gapless: $e'));
+  }
+
+  Future<void> _doSyncGapless() async {
+    final p = _player;
+    // Still loading: _playIndex asks again once the song is in.
+    if (_fading ||
+        p.processingState == ProcessingState.idle ||
+        p.processingState == ProcessingState.loading) {
+      return;
+    }
+    // A song loaded while this waits (quick taps on «Mezclar», next, a
+    // crossfade) brings its own sync: this one stops, so it never touches
+    // the new song's list.
+    final load = _loadToken;
+    final want = _gaplessTarget();
+    final wantId = want == null ? null : _songs[want].id;
+    final count = p.audioSources.length;
+    final cur = _playingPos(p);
+    final queued = count > cur + 1;
+    if (queued && wantId != null && wantId == _gaplessSongId) return;
+    if (!queued && wantId == null) return;
+    if (queued) {
+      _forgetGapless();
+      await p.removeAudioSourceRange(cur + 1, count);
+      if (load != _loadToken) return;
+    }
+    if (want == null || !identical(p, _player) || _fading) {
+      _scheduleCrossfade(); // back to a normal crossfade, if it is on
+      return;
+    }
+    final tag = 'siguiente-${++_gaplessSerial}';
+    _gaplessTag = tag;
+    _gaplessSongId = wantId;
+    await p.addAudioSource(
+      AudioSource.file(library.musicPath(_songs[want]), tag: tag),
+    );
+    _crossfadeTimer?.cancel();
+    _scheduleStallGuard();
+  }
+
+  /// Safety net for the queued song. When it arrives after the engine has
+  /// already read the whole current song (ExoPlayer reads a few seconds
+  /// ahead, so a very short song, or a moment the app was busy), the
+  /// engine can stay at the very end of the current song instead of going
+  /// on. Then it is moved on by hand: a short gap instead of silence.
+  Timer? _stallTimer;
+
+  void _scheduleStallGuard() {
+    _stallTimer?.cancel();
+    _stallTimer = null;
+    final p = _player;
+    final d = p.duration;
+    if (_gaplessTag == null || !p.playing || d == null || _fading) return;
+    final speed = p.speed <= 0 ? 1.0 : p.speed;
+    final left = max(0, (d - p.position).inMilliseconds);
+    final tag = _playingTag;
+    _stallTimer = Timer(_ms(left / speed + 600), () {
+      _stallTimer = null;
+      if (!identical(p, _player) ||
+          _playingTag != tag ||
+          _gaplessTag == null ||
+          !p.playing ||
+          _fading) {
+        return;
+      }
+      final dur = p.duration;
+      if (dur == null || p.position < dur - const Duration(milliseconds: 150)) {
+        _scheduleStallGuard(); // still playing it (paused a while, slower)
+        return;
+      }
+      final next = _playingPos(p) + 1;
+      if (next < p.audioSources.length) {
+        debugPrint('Gapless: the engine stayed at the end; moving on');
+        unawaited(p.seek(Duration.zero, index: next));
+      }
+    });
+  }
+
+  /// The engine moved to another item of its list: if it is the queued
+  /// song, the queue moves on with it (with no gap in the sound).
+  void _onPlayerIndex(AudioPlayer p, int? ci) {
+    final tag = _gaplessTag;
+    if (ci == null || tag == null) return;
+    final List<IndexedAudioSource> seq;
+    try {
+      seq = p.sequence;
+    } catch (_) {
+      return;
+    }
+    if (ci >= seq.length || seq[ci].tag != tag) return;
+    final id = _gaplessSongId;
+    _forgetGapless();
+    _playingTag = tag;
+    var idx = _nextIndex(auto: true) ?? -1;
+    if (idx < 0 || _songs[idx].id != id) {
+      idx = _songs.indexWhere((s) => s.id == id);
+    }
+    if (idx < 0) return;
+    _index = idx;
+    final song = _songs[idx];
+    _onTrackChanged(song);
+    _player.setVolume(_gainFor(song));
+    // The songs already played stay in the engine's list (a few bytes
+    // each; it starts again with the next song picked by hand). Taking
+    // them out moved every index, and the engine tells its index a moment
+    // later than the list changes: an old index then pointed at the
+    // queued song and the queue jumped one song ahead.
+    _syncGapless();
+  }
+
+  /// True for a moment after the engine moved to the queued song and
+  /// before the queue follows (see [_onPlayerIndex]): its events belong to
+  /// the next song, not to [currentSong].
+  bool _engineAhead(AudioPlayer p) {
+    final tag = _gaplessTag;
+    final ci = p.currentIndex;
+    if (tag == null || ci == null) return false;
+    try {
+      final seq = p.sequence;
+      return ci < seq.length && seq[ci].tag == tag;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // ---------------------------------------------------- smart crossfade
+
+  /// Where the current song's music really ends (before a silent tail or
+  /// the inaudible end of a fade-out): the crossfade starts from there.
+  Duration? _musicalEnd() {
+    final d = _player.duration;
+    final end = spectrum.value?.musicalEnd;
+    if (d == null) return null;
+    return end != null && end < d ? end : d;
+  }
+
+  Future<SpectrumData?> _spectrumOf(Song s) async {
+    final cached = _spectrumCache[s.id];
+    if (cached != null) return cached;
+    final path = library.spectrumPath(s);
+    if (path == null) return null;
+    try {
+      return await SpectrumData.load(path);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// PC exclusive mode: lets go of the sound card while the music is not
+  /// playing, so another player (a video, a Fusion preview) can use it.
+  /// The music picks up where it was on the next play.
+  Future<void> releaseExclusiveDevice() async {
+    if (!sound.exclusive || _player.playing) return;
+    _completeFadeNow();
+    _saveSession();
+    for (final p in _players) {
+      await p.stop();
+    }
+  }
+
   /// One timer for the moment the crossfade has to start, instead of
   /// checking the position several times a second for the whole song.
   /// Rescheduled on every play, pause, seek, song or speed change.
@@ -841,10 +1204,12 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
   void _scheduleCrossfade() {
     _crossfadeTimer?.cancel();
     _crossfadeTimer = null;
-    if (_fading || !_player.playing) return;
+    _scheduleStallGuard();
+    if (_fading || !_player.playing || !_crossfadeAllowed) return;
+    if (_gaplessTag != null) return; // the next one follows with no gap
     final cf = settings.crossfadeSeconds;
-    final d = _player.duration;
-    if (cf <= 0 || d == null || d.inMilliseconds < cf * 3000) return;
+    final d = _musicalEnd();
+    if (d == null || d.inMilliseconds < cf * 3000) return;
     final untilFade = d - _player.position - _ms(cf * 1000);
     final speed = _player.speed <= 0 ? 1.0 : _player.speed;
     _crossfadeTimer = Timer(
@@ -861,10 +1226,10 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
   static Duration _ms(num ms) => Duration(milliseconds: ms.round());
 
   void _maybeStartCrossfade(Duration pos) {
-    if (_fading || !_player.playing) return;
+    if (_fading || !_player.playing || !_crossfadeAllowed) return;
+    if (_gaplessTag != null) return;
     final cf = settings.crossfadeSeconds;
-    if (cf <= 0) return;
-    final d = _player.duration;
+    final d = _musicalEnd();
     if (d == null || d.inMilliseconds < cf * 3000) return; // too short to fade
     final remaining = d - pos;
     // The timer fired a little early (or the position lags): try again.
@@ -881,6 +1246,8 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
   Future<void> _crossfadeTo(int i, {required double seconds}) async {
     if (_fading) _completeFadeNow();
     _fading = true;
+    _forgetGapless();
+    _playingTag = null;
     final token = ++_loadToken;
     final from = _player;
     final toIdx = 1 - _active;
@@ -888,9 +1255,14 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     final song = _songs[i];
     final fromSong = currentSong.value;
     try {
+      // Smart crossfade: a song that opens with silence comes in where its
+      // music starts, so the mix has no hole.
+      final startAt = (await _spectrumOf(song))?.musicalStart;
       await to.setVolume(0);
       await to.setSpeed(from.speed);
-      await to.setAudioSource(_sourceFor(song)).timeout(_loadTimeout);
+      await to
+          .setAudioSource(_sourceFor(song), initialPosition: startAt)
+          .timeout(_loadTimeout);
     } catch (e) {
       _fading = false;
       if (token == _loadToken && e is! PlayerInterruptedException) {
@@ -936,6 +1308,7 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
     _updateBoost();
     _player.setVolume(_gainFor(currentSong.value));
     _scheduleCrossfade();
+    _syncGapless();
   }
 
   void _onCompleted() {
@@ -997,6 +1370,13 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
   }
 
   void _publishQueue() {
+    final runs = _findAlbumRuns();
+    final id = currentSong.value?.id;
+    final changed =
+        id != null && runs.contains(id) != _albumRunIds.contains(id);
+    _albumRunIds = runs;
+    if (changed) _applyVolumeNow();
+    _syncGapless();
     queueSongs.value = List.unmodifiable(_songs);
     queue.add(
       _songs

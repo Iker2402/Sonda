@@ -6,6 +6,38 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.22.0': [
+    'Android Auto: Sonda sale en la pantalla del coche, con Inicio (Mezclar todo, favoritas, añadidas hace poco y las más escuchadas), tus listas, artistas y álbumes, con sus portadas. Puedes buscar y pedir por voz «Pon … en Sonda» (un artista, una lista o una canción). Al arrancar el coche, te ofrece seguir con lo que sonaba.',
+    'Como Sonda no viene de Google Play, la primera vez hay que dejar que Android Auto la muestre: abre los ajustes de Android Auto (en el móvil, Ajustes › Dispositivos conectados › Android Auto), toca diez veces «Versión», y luego en el menú de los tres puntos › ajustes para desarrolladores, activa «Fuentes desconocidas».',
+    'Cada salida con su sonido: el altavoz del móvil, los auriculares con cable, cada aparato Bluetooth (el coche, unos cascos, un altavoz) y el USB guardan su propio ecualizador, Realce y sonido 360°, y al cambiar de uno a otro vuelve el suyo solo. Una salida nueva empieza con lo que tenías puesto, y con todo apagado el sonido sale tal cual, sin tocarlo. También en Linux; en Windows llegará más adelante. Se quita en Ajustes › «Sonido según por dónde suene».',
+    'PC con Windows: Demucs, el separador de la Fusión, usa la tarjeta gráfica (NVIDIA, AMD o Intel) y suele ir mucho más rápido. Si la tarjeta no puede, lo hace el procesador como antes. Se quita en Ajustes › Fusión.',
+  ],
+  '1.21.0': [
+    'Sincronización sola: después de sincronizar una vez con el código, los dos dispositivos quedan emparejados y se sincronizan solos cada vez que los dos tienen Sonda abierta en la misma wifi (en el móvil, con Sonda en pantalla). Las favoritas y las listas se quedan con el último cambio, y lo que borras en uno ya no vuelve desde el otro. Se quita o se olvida un dispositivo en «Sincronizar por Wi-Fi».',
+    'Actualizaciones desde Sonda: en Ajustes › Acerca de, «Buscar actualizaciones» mira si hay una versión nueva, te cuenta qué trae y la instala con un toque. El móvil te pide confirmar; en el PC Sonda se cierra y se abre ya actualizada. Además, Sonda te avisa sola de las versiones nuevas al abrirla (se quita en el mismo sitio).',
+    'PC: miniventana. Un reproductor pequeño, siempre encima de las demás ventanas, con la portada y los botones. Se abre desde la canción que suena, desde el icono junto al reloj o en Ajustes, y se mueve arrastrándolo.',
+    'PC: letra flotante. Una franja siempre encima con la línea de la letra que se está cantando y la siguiente, para seguirla mientras trabajas o juegas.',
+    'PC: Discord. Si lo activas en Ajustes, tus amigos ven en tu perfil «Escuchando» con la canción, el artista y la barra de tiempo. Se quita al pausar.',
+  ],
+  '1.20.0': [
+    'Datos y portadas desde internet: a las canciones sin álbum, año, género o portada se les completa lo que falta con MusicBrainz (gratis y abierto). Solo rellena lo vacío, nunca cambia lo que ya tienen. Se hace solo cuando hay internet (en el móvil, solo con wifi) y se puede quitar en Ajustes › Biblioteca. En cada canción, «Completar con internet» lo hace al momento.',
+    'Canciones repetidas: en Ajustes › Biblioteca, Sonda encuentra la misma canción guardada dos veces (aunque se llamen un poco distinto, como «(Remastered)» o «(Video Oficial)») y te recomienda la copia con mejor calidad. Al juntarlas no pierdes escuchas, favoritos, letras ni su sitio en tus listas. Las versiones en directo, remezclas y acústicas no cuentan como repetidas.',
+    'Trae tus listas de Spotify: en Listas, el botón nuevo lee la descarga de datos de Spotify (o un .csv de Exportify, TuneMyMusic y similares), crea las mismas listas con las canciones que ya tienes y te dice cuáles te faltan. Puedes copiar esa lista de las que faltan.',
+    'Portadas vivas: en el reproductor, la portada flota, le cruza la luz y late con el bajo de la canción. Las canciones con vídeo repiten sin sonido sus mejores 8 segundos. Se quita en Ajustes › Apariencia.',
+  ],
+  '1.19.0': [
+    '«Mezclar» en la pantalla de la canción (y en la notificación): cada vez que lo tocas, todas las canciones de la cola cambian de sitio, en un orden distinto cada vez, y empieza a sonar la primera del nuevo orden. Antes solo subía la que sonaba al principio de la cola. Para volver al orden de antes, «Orden original» en la cola.',
+    'Sin silencios entre canciones: con el fundido apagado, cada canción empieza en el instante exacto en que acaba la anterior, sin el pequeño hueco de antes. Los discos en directo y los que enlazan una canción con otra suenan seguidos, como deben.',
+    'Fundido más listo: empieza donde acaba de verdad la música (no al final de un silencio o de un final que ya no se oye), y la siguiente entra donde empieza su música. Las canciones seguidas de un mismo álbum se enlazan sin fundido y sin huecos.',
+    'El volumen uniforme respeta los álbumes: si escuchas un disco seguido, sus canciones mantienen las diferencias que les dio el artista (la balada sigue más suave que la canción fuerte de al lado). Se puede quitar en Ajustes › «Respetar los álbumes».',
+    'PC: arreglado un fallo por el que el ecualizador, el Realce, el sonido 360° y la subida de las canciones flojas podían no aplicarse al empezar una canción, que además entraba con un pequeño fundido.',
+    'Windows: «Modo exclusivo» en Ajustes. El sonido va directo a la tarjeta de sonido, sin pasar por el mezclador de Windows. Mientras suena Sonda, las demás apps no se oyen.',
+    'El vídeo de fondo gasta mucho menos: se dibuja a menor resolución, que con el difuminado se ve igual. Si lo quieres nítido, activa «Vídeo de fondo en alta resolución» en Ajustes.',
+    'Linux: el vídeo usa la tarjeta gráfica cuando el ordenador tiene una.',
+    'Guardar la biblioteca ya no provoca pequeños parones, aunque tengas muchas canciones.',
+    'Android: la descarga pesa mucho menos. Sonda.apk vale para casi todos los móviles; para uno muy antiguo (de 32 bits) está Sonda-32bits.apk.',
+    'Antes de publicarse, cada versión pasa ahora por un probador automático: se instala sola en un Android, en Windows y en Linux, importa canciones, las reproduce y recorre las pantallas.',
+  ],
   '1.18.1': [
     'Android: la música sigue sonando aunque otra app ponga sonido, como un vídeo de TikTok, YouTube o Instagram. Si pones música mientras suena un vídeo, se oyen los dos. Las llamadas la siguen pausando (y vuelve al colgar), y al desconectar los auriculares se para como siempre.',
     'Viene activado. Si prefieres lo de antes (que otra app pare la música), quítalo en Ajustes › «Seguir sonando con otras apps».',

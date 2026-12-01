@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sonda is a music app for Android Auto (menus, controls and voice). -->
+<automotiveApp>
+    <uses name="media" />
+</automotiveApp>

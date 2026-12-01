@@ -59,6 +59,40 @@ class SpectrumData {
     return _data[i * _stride + bands] / 255;
   }
 
+  /// Level (see [levelAt]) under which the song counts as silent for the
+  /// smart crossfade: about 40 dB under its loudest moment.
+  static const _quietLevel = 0.1;
+
+  /// Where the music really ends, when the file goes on with a silence or
+  /// an almost inaudible tail of more than 1.5 s (the end of a fade-out,
+  /// hidden tracks after a silence…). `null` when it plays to the end.
+  late final Duration? musicalEnd = () {
+    if (frameCount < fps * 10) return null;
+    var f = frameCount - 1;
+    while (f > 0 && _level(f) < _quietLevel) {
+      f--;
+    }
+    final tail = frameCount - 1 - f;
+    if (tail < fps * 1.5) return null;
+    // A little margin so the last sound is not cut.
+    return Duration(milliseconds: ((f + fps * 0.3) * 1000 / fps).round());
+  }();
+
+  /// Where the music really starts, when the file opens with more than
+  /// half a second of silence. `null` when it starts right away.
+  late final Duration? musicalStart = () {
+    if (frameCount < fps * 10) return null;
+    var f = 0;
+    final limit = frameCount ~/ 3;
+    while (f < limit && _level(f) < _quietLevel) {
+      f++;
+    }
+    if (f < fps * 0.5 || f >= limit) return null;
+    return Duration(milliseconds: ((f - fps * 0.15) * 1000 / fps).round());
+  }();
+
+  double _level(int frame) => _data[frame * _stride + bands] / 255;
+
   /// What the whole song sounds like, for its colours: the average level
   /// (0..1) of the lows (kick, bass: up to about 250 Hz), the mids (voices,
   /// guitars: up to about 2 kHz) and the highs (cymbals, air), and how much

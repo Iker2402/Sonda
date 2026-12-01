@@ -5,12 +5,14 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../models/song.dart';
+import '../services/compact_window.dart';
 import 'lyrics_view.dart';
 import 'player_sheets.dart';
 import 'song_editor.dart';
 import 'video_screen.dart';
 import 'theme.dart';
 import 'widgets/cover_art.dart';
+import 'widgets/living_cover.dart';
 import 'widgets/music_aura.dart';
 import 'widgets/spectrum_bars.dart';
 
@@ -208,11 +210,17 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                                   ),
                                 ],
                               ),
-                              child: CoverArt(
-                                song: song,
-                                size: side,
-                                radius: 28,
-                              ),
+                              child: settings.livingCovers
+                                  ? LivingCover(
+                                      song: song,
+                                      size: side,
+                                      radius: 28,
+                                    )
+                                  : CoverArt(
+                                      song: song,
+                                      size: side,
+                                      radius: 28,
+                                    ),
                             ),
                           ),
                         );
@@ -259,6 +267,18 @@ class _TopBar extends StatelessWidget {
               ],
             ),
           ),
+          if (compactWindow != null) ...[
+            IconButton(
+              tooltip: 'Letra flotante',
+              icon: const Icon(Icons.subtitles_outlined),
+              onPressed: () => compactWindow!.enter(CompactMode.lyrics),
+            ),
+            IconButton(
+              tooltip: 'Miniventana',
+              icon: const Icon(Icons.picture_in_picture_alt_rounded),
+              onPressed: () => compactWindow!.enter(CompactMode.mini),
+            ),
+          ],
           IconButton(
             tooltip: 'Editar canción',
             icon: const Icon(Icons.palette_outlined),
@@ -419,16 +439,16 @@ class _Controls extends StatelessWidget {
         final loading =
             s?.processingState == AudioProcessingState.loading ||
             s?.processingState == AudioProcessingState.buffering;
-        return Row(
+        final row = Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             IconButton(
-              tooltip: shuffle ? 'Deshacer la mezcla' : 'Mezclar',
+              tooltip: shuffle ? 'Mezclar otra vez' : 'Mezclar',
               icon: Icon(
                 Icons.shuffle_rounded,
                 color: shuffle ? scheme.primary : scheme.onSurfaceVariant,
               ),
-              onPressed: player.toggleShuffle,
+              onPressed: player.mixQueue,
             ),
             IconButton(
               tooltip: 'Anterior',
@@ -497,6 +517,18 @@ class _Controls extends StatelessWidget {
               onPressed: player.cycleRepeat,
             ),
           ],
+        );
+        // A narrow phone (or a bigger display size) gets the same buttons
+        // a little smaller instead of cut off.
+        return LayoutBuilder(
+          builder: (context, c) {
+            const need = 300.0;
+            if (c.maxWidth >= need) return row;
+            return FittedBox(
+              fit: BoxFit.scaleDown,
+              child: SizedBox(width: need, child: row),
+            );
+          },
         );
       },
     );

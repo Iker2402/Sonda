@@ -250,6 +250,8 @@ class _FusionScreenState extends State<FusionScreen> {
       );
       if (!mounted || token != _previewToken) return;
       if (player.playing) await player.pause();
+      // PC exclusive mode: the music lets go of the sound card.
+      await player.releaseExclusiveDevice();
       final p = _player ??= AudioPlayer();
       _playerSub ??= p.playerStateStream.listen((st) {
         if (st.processingState == ProcessingState.completed && mounted) {

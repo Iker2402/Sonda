@@ -1,6 +1,6 @@
 ; Inno Setup script: builds Sonda-Setup.exe from the Flutter release build.
 #define AppName "Sonda"
-#define AppVersion "1.17.0"
+#define AppVersion "1.20.0"
 #define BuildDir "..\build\windows\x64\runner\Release"
 
 [Setup]
@@ -35,3 +35,6 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\sonda.exe"; Tasks: desktopico
 
 [Run]
 Filename: "{app}\sonda.exe"; Description: "Abrir {#AppName}"; Flags: nowait postinstall skipifsilent
+; Updated from Sonda itself (Ajustes › Buscar actualizaciones, /SILENT):
+; it opens again by itself when the install ends.
+Filename: "{app}\sonda.exe"; Flags: nowait; Check: WizardSilent

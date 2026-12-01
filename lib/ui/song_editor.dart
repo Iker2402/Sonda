@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
@@ -5,6 +8,7 @@ import '../models/song.dart';
 import '../services/audio_quality.dart';
 import '../services/library_service.dart';
 import '../services/metadata_cleaner.dart';
+import '../services/online_tags.dart';
 import 'frame_picker.dart';
 import 'lyrics_editor.dart';
 import 'widgets/lrclib_button.dart';
@@ -74,6 +78,35 @@ class _SongEditorState extends State<SongEditor> {
     song.description = d.isEmpty ? null : d;
     library.update(song);
     if (player.currentSong.value?.id == song.id) player.refreshCurrent();
+  }
+
+  /// Album, year, genre and cover from MusicBrainz, only where empty.
+  Future<void> _completeOnline() async {
+    final messenger = ScaffoldMessenger.of(context);
+    _saveText(); // what is written in the boxes counts
+    setState(() => _busy = true);
+    String msg;
+    try {
+      final changed = await OnlineTags.complete(library, song);
+      msg = changed.isNotEmpty
+          ? 'Completado: ${changed.join(', ')}'
+          : song.artist == LibraryService.unknownArtist
+          ? 'Escribe primero el artista: sin él no se puede buscar bien'
+          : OnlineTags.needs(song)
+          ? 'MusicBrainz no la tiene clara. Revisa el título y el artista.'
+          : 'Ya tiene álbum, año, género y portada';
+    } on IOException {
+      msg = 'No hay conexión a internet';
+    } on TimeoutException {
+      msg = 'MusicBrainz no responde. Prueba en un rato.';
+    }
+    if (!mounted) return;
+    _album.text = song.album;
+    _year.text = song.year?.toString() ?? '';
+    _genre.text = song.genre ?? '';
+    setState(() => _busy = false);
+    if (player.currentSong.value?.id == song.id) player.refreshCurrent();
+    messenger.showSnackBar(SnackBar(content: Text(msg)));
   }
 
   Future<void> _changeCover() async {
@@ -263,6 +296,14 @@ class _SongEditorState extends State<SongEditor> {
                             },
                       icon: const Icon(Icons.sync_rounded),
                       label: const Text('Volver a leer los datos del archivo'),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _busy ? null : _completeOnline,
+                      icon: const Icon(Icons.travel_explore_rounded),
+                      label: const Text('Completar con internet (MusicBrainz)'),
                     ),
                   ),
                   const SizedBox(height: 28),

@@ -310,7 +310,8 @@ class BackupService {
   /// Brings [song] into the library, taking its files from the matching
   /// folders under [staged] (musica/, portadas/, letras/, espectros/).
   /// A song already here (same id, or same original file) is not
-  /// duplicated: it only gains what it lacked (favourite, lyrics, cover).
+  /// duplicated: it only gains what it lacked (lyrics, cover) and takes
+  /// the favourite if it was chosen later there (see [Song.favoriteWins]).
   Future<MergeOutcome> mergeSongFrom(Song song, Directory staged) async {
     final existing =
         library.byId(song.id) ??
@@ -321,8 +322,10 @@ class BackupService {
                   .firstOrNull);
     if (existing != null) {
       var changed = false;
-      if (song.favorite && !existing.favorite) {
-        existing.favorite = true;
+      if (Song.favoriteWins(song, existing)) {
+        existing
+          ..favorite = song.favorite
+          ..favoriteAt = song.favoriteAt;
         changed = true;
       }
       if (existing.lyricsFile == null && song.lyricsFile != null) {
@@ -406,7 +409,13 @@ class BackupService {
       library.coversDir,
     );
     library.restorePlaylist(
-      Playlist(id: pl.id, name: pl.name, songIds: ids, coverFile: cover),
+      Playlist(
+        id: pl.id,
+        name: pl.name,
+        songIds: ids,
+        coverFile: cover,
+        updatedAt: pl.updatedAt,
+      ),
     );
     return true;
   }

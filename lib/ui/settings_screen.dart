@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../services/backup_service.dart';
+import '../services/compact_window.dart';
 import '../services/downloads_watcher.dart';
 import '../services/separation_service.dart';
 import '../services/settings_service.dart';
@@ -12,9 +13,13 @@ import 'player_sheets.dart';
 import '../models/song.dart';
 import 'home_screen.dart';
 import 'sync_screen.dart';
+import 'duplicates_screen.dart';
 import 'error_details.dart';
 import 'whats_new.dart';
+import 'widgets/discord_tile.dart';
 import 'widgets/lrclib_button.dart';
+import 'widgets/online_tags_tile.dart';
+import 'widgets/update_tiles.dart';
 import '../services/power.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -61,6 +66,22 @@ class SettingsScreen extends StatelessWidget {
                 'Todas las canciones suenan igual de fuerte: baja las que están muy altas y sube las flojas (sin distorsionar).',
               ),
             ),
+            SwitchListTile(
+              secondary: const Icon(Icons.album_outlined),
+              value: settings.normalizeAlbums,
+              onChanged: settings.normalizeVolume
+                  ? (v) {
+                      settings.normalizeAlbums = v;
+                      player.setNormalize(true);
+                    }
+                  : null,
+              title: const Text('Respetar los álbumes'),
+              subtitle: const Text(
+                'Si escuchas un disco seguido, sus canciones mantienen las '
+                'diferencias que les dio el artista: la balada sigue más '
+                'suave que la canción fuerte de al lado.',
+              ),
+            ),
             ListTile(
               leading: const Icon(Icons.equalizer_rounded),
               title: const Text('Ecualizador'),
@@ -75,10 +96,18 @@ class SettingsScreen extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.join_inner_rounded),
               title: const Text('Fundido entre canciones'),
+              enabled: !sound.exclusive,
               subtitle: Text(
-                cf == 0
-                    ? 'Desactivado: una canción empieza al acabar la otra'
-                    : 'El final de cada canción se mezcla ${cf.toStringAsFixed(0)} s con la siguiente',
+                sound.exclusive
+                    ? 'No disponible con el modo exclusivo: las canciones se '
+                          'enlazan sin ningún hueco'
+                    : cf == 0
+                    ? 'Desactivado: cada canción empieza justo donde acaba la '
+                          'otra, sin silencios entre medias'
+                    : 'El final de cada canción se mezcla '
+                          '${cf.toStringAsFixed(0)} s con la siguiente, desde '
+                          'donde acaba de verdad su música. Las de un mismo '
+                          'álbum se enlazan sin fundido ni huecos.',
               ),
             ),
             Padding(
@@ -89,15 +118,47 @@ class SettingsScreen extends StatelessWidget {
                 max: 12,
                 divisions: 12,
                 label: cf == 0 ? 'Off' : '${cf.toStringAsFixed(0)} s',
-                onChanged: (v) => settings.crossfadeSeconds = v,
+                onChanged: sound.exclusive
+                    ? null
+                    : (v) => settings.crossfadeSeconds = v,
               ),
             ),
             SwitchListTile(
               secondary: const Icon(Icons.skip_next_outlined),
               title: const Text('Fundir también al saltar'),
               value: settings.crossfadeOnSkip,
-              onChanged: cf == 0 ? null : (v) => settings.crossfadeOnSkip = v,
+              onChanged: cf == 0 || sound.exclusive
+                  ? null
+                  : (v) => settings.crossfadeOnSkip = v,
             ),
+            if (outputs != null)
+              SwitchListTile(
+                secondary: const Icon(Icons.headphones_rounded),
+                title: const Text('Sonido según por dónde suene'),
+                subtitle: const Text(
+                  'El altavoz, los auriculares, el Bluetooth del coche… cada '
+                  'uno recuerda su ecualizador, Realce y 360°. La primera vez '
+                  'empieza con lo que tenías',
+                ),
+                value: settings.soundByOutput,
+                onChanged: (v) {
+                  settings.soundByOutput = v;
+                  if (v) outputs!.refresh();
+                },
+              ),
+            if (Platform.isWindows)
+              SwitchListTile(
+                secondary: const Icon(Icons.speaker_outlined),
+                title: const Text('Modo exclusivo'),
+                subtitle: const Text(
+                  'El sonido va directo a la tarjeta de sonido, sin pasar por '
+                  'el mezclador de Windows: llega tal cual, sin cambios de '
+                  'frecuencia ni efectos del sistema. Mientras suena Sonda, '
+                  'las demás apps no se oyen y no hay fundido entre canciones.',
+                ),
+                value: settings.exclusiveAudio,
+                onChanged: sound.setExclusive,
+              ),
             if (Platform.isAndroid)
               SwitchListTile(
                 secondary: const Icon(Icons.graphic_eq_rounded),
@@ -155,6 +216,17 @@ class SettingsScreen extends StatelessWidget {
               onChanged: (v) => settings.animatedBackground = v,
             ),
             const _BackdropBlurTile(),
+            SwitchListTile(
+              secondary: const Icon(Icons.auto_awesome_motion_rounded),
+              title: const Text('Portadas vivas'),
+              subtitle: const Text(
+                'En el reproductor, la portada flota y late con el ritmo, y '
+                'los vídeos repiten sin sonido sus mejores 8 segundos. Gasta '
+                'un poco más de batería.',
+              ),
+              value: settings.livingCovers,
+              onChanged: (v) => settings.livingCovers = v,
+            ),
             const _LiteModeTile(),
             if (Platform.isWindows)
               SwitchListTile(
@@ -178,6 +250,17 @@ class SettingsScreen extends StatelessWidget {
                 value: settings.closeToTray,
                 onChanged: (v) => settings.closeToTray = v,
               ),
+            if (compactWindow != null)
+              ListTile(
+                leading: const Icon(Icons.picture_in_picture_alt_rounded),
+                title: const Text('Miniventana y letra flotante'),
+                subtitle: const Text(
+                  'Siempre encima de las demás ventanas. También desde la '
+                  'canción que suena y el icono junto al reloj',
+                ),
+                onTap: () => compactWindow!.enter(CompactMode.mini),
+              ),
+            const DiscordTiles(),
             ListTile(
               leading: const Icon(Icons.style_outlined),
               title: const Text('Estilo visual por defecto'),
@@ -248,6 +331,18 @@ class SettingsScreen extends StatelessWidget {
               ),
               subtitle: SelectableText(library.root.path),
             ),
+            const OnlineTagsTiles(),
+            ListTile(
+              leading: const Icon(Icons.difference_rounded),
+              title: const Text('Buscar canciones repetidas'),
+              subtitle: const Text(
+                'La misma canción guardada dos veces: te quedas con la mejor '
+                'copia sin perder escuchas, favoritos ni listas.',
+              ),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const DuplicatesScreen()),
+              ),
+            ),
             const _AnalysisTile(),
             const _Section('Letras'),
             const LrcLibAllTile(),
@@ -282,6 +377,7 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ),
             ),
+            const UpdateTiles(),
             ListTile(
               leading: const Icon(Icons.auto_awesome_outlined),
               title: const Text('Novedades'),
@@ -748,6 +844,16 @@ class _SeparationTilesState extends State<_SeparationTiles> {
                 ),
                 onTap: () => separation.download(model),
               ),
+            if (separation.gpuAvailable && model.demucs)
+              SwitchListTile(
+                secondary: const Icon(Icons.memory_rounded),
+                title: const Text('Usar la tarjeta gráfica'),
+                subtitle: const Text(
+                  'Demucs suele ir mucho más rápido. Si la tarjeta no puede, lo hace el procesador como siempre.',
+                ),
+                value: settings.separationGpu,
+                onChanged: (v) => settings.separationGpu = v,
+              ),
             ListTile(
               leading: const Icon(Icons.cleaning_services_outlined),
               title: const Text('Borrar las canciones ya separadas'),
@@ -920,6 +1026,20 @@ class _BackdropBlurTile extends StatelessWidget {
             label: blur == 0 ? 'Nítido' : '$percent %',
             onChanged: enabled ? (v) => settings.backdropBlur = v : null,
           ),
+        ),
+        SwitchListTile(
+          secondary: const Icon(Icons.high_quality_outlined),
+          title: const Text('Vídeo de fondo en alta resolución'),
+          subtitle: Text(
+            settings.backdropHighRes
+                ? 'Con todo detalle, también sin difuminar. Gasta más '
+                      'batería y tarjeta gráfica.'
+                : 'Desactivado se dibuja a menor resolución: con el '
+                      'difuminado se ve igual y gasta mucho menos. Actívalo '
+                      'si lo quieres nítido.',
+          ),
+          value: settings.backdropHighRes,
+          onChanged: enabled ? (v) => settings.backdropHighRes = v : null,
         ),
       ],
     );

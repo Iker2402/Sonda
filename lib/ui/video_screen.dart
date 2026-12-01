@@ -53,6 +53,8 @@ class _VideoScreenState extends State<VideoScreen> {
     _wasPlaying = sameSong && player.playing;
     final startAt = sameSong ? player.position : Duration.zero;
     if (sameSong) await player.pause();
+    // PC exclusive mode: the video needs the sound card the music holds.
+    await player.releaseExclusiveDevice();
     try {
       await _backend.open(
         library.musicPath(widget.song),

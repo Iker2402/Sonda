@@ -23,12 +23,29 @@ env:
   LIBMPV_ARCHIVE: mpv-dev-x86_64-20261018-git-01e2533f31.7z
   LIBMPV_MD5: 5ca2e48b297f05367eb355ab1e068284
 
+# Para gastar menos minutos (un repositorio privado tiene 2.000 al mes):
+# en una PR se prueba (probadores de Android y Windows, en Debug) y no se
+# empaqueta; al fusionar en main se compila y se publica sin repetir esas
+# pruebas, que ya pasaron sobre el mismo código.
 jobs:
   test:
     name: Análisis y tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Los archivos de cada plataforma van directos a un borrador de versión
+      # (no al almacén de artefactos de Actions, que en un repositorio
+      # privado se llena enseguida). «Publicar versión» lo publica al final.
+      - name: Borrador de la versión
+        if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="borrador-${GITHUB_RUN_ID}"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --draft \
+            --title "Borrador ${GITHUB_SHA:0:7}" --target "$GITHUB_SHA" \
+            --notes "Se publica sola cuando pasan todas las pruebas."
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -59,7 +76,7 @@ jobs:
   android:
     name: APK Android
     needs: test
-    if: github.event_name != 'workflow_dispatch' || inputs.plataformas != 'Mac e iPhone'
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.plataformas != 'Mac e iPhone')
     runs-on: ubuntu-latest
     outputs:
       signed: ${{ steps.firma.outputs.signed }}
@@ -102,12 +119,25 @@ jobs:
           keyPassword=$KEYSTORE_PASSWORD
           PROPS
       - run: flutter pub get
-      - run: flutter build apk --release
-      - run: mv build/app/outputs/flutter-apk/app-release.apk Sonda.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Sonda-android
-          path: Sonda.apk
+      # Un apk por tipo de procesador, en vez de uno con todos: unas tres
+      # veces más pequeño. Sonda.apk es el de casi todos los móviles (64
+      # bits); Sonda-32bits.apk, el de los muy antiguos. Mismo número de
+      # versión que pubspec.yaml, para que se sigan instalando encima.
+      - run: >-
+          flutter build apk --release --split-per-abi
+          --target-platform android-arm,android-arm64
+          -P force-version-code-ignoring-abi=true
+      - run: |
+          mv build/app/outputs/flutter-apk/app-arm64-v8a-release.apk Sonda.apk
+          mv build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk Sonda-32bits.apk
+          ls -la Sonda.apk Sonda-32bits.apk
+      - name: Subir al borrador de la versión
+        if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash tool/ci/subir_borrador.sh Sonda.apk Sonda-32bits.apk
 
   windows:
     name: EXE Windows
@@ -152,38 +182,58 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force build/windows/x64 | Out-Null
           Copy-Item $env:LIBMPV_ARCHIVE build/windows/x64/
-      - run: flutter build windows --release
-      - name: Comprobar que libmpv puede con el sonido 360° y el Realce
+      # ---- Pruebas (en las PR y a mano) ----
+      # El probador automático: la app de verdad importa canciones, las
+      # reproduce (sin huecos, con fundido), recorre las pantallas y falla
+      # si algo da error. Sin tarjeta de sonido: en modo prueba suena a una
+      # salida muda (lib/test_mode.dart).
+      # La versión de prueba se compila aparte para que, si falla, se vea el
+      # error del compilador (flutter test solo dice «Build process failed»).
+      - name: Compilar la versión del probador (Windows)
+        if: github.event_name != 'push'
+        run: flutter build windows --debug --dart-define=SONDA_TEST=true
+      - name: Comprobar que libmpv puede con el sonido 360°, el Realce y enlazar canciones sin huecos
+        if: github.event_name != 'push'
         env:
-          SONDA_LIBMPV: build/windows/x64/runner/Release/libmpv-2.dll
-        run: flutter test test/libmpv_test.dart
+          SONDA_LIBMPV: build/windows/x64/runner/Debug/libmpv-2.dll
+        run: flutter test test/libmpv_test.dart test/gapless_test.dart
+      - name: Probador automático (Windows)
+        if: github.event_name != 'push'
+        run: flutter test integration_test/app_test.dart -d windows --dart-define=SONDA_TEST=true
       # La Fusión separa voz y música con las DLL que van en el exe y el
       # modelo de alta calidad (el que usa el PC por defecto).
       - name: Caché del modelo de separación de alta calidad
+        if: github.event_name != 'push'
         id: uvr-cache
         uses: actions/cache@v4
         with:
           path: UVR-MDX-NET-Voc_FT.onnx
           key: uvr-mdx-net-voc-ft
       - name: Descargar el modelo de separación de alta calidad
-        if: steps.uvr-cache.outputs.cache-hit != 'true'
+        if: github.event_name != 'push' && steps.uvr-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: curl.exe -fsSL --retry 4 -o UVR-MDX-NET-Voc_FT.onnx https://github.com/k2-fsa/sherpa-onnx/releases/download/source-separation-models/UVR-MDX-NET-Voc_FT.onnx
       - name: Separar voz y música (UVR, Windows)
+        if: github.event_name != 'push'
         env:
-          SONDA_SHERPA_LIB: build/windows/x64/runner/Release/sherpa-onnx-c-api.dll
+          SONDA_SHERPA_LIB: build/windows/x64/runner/Debug/sherpa-onnx-c-api.dll
           SONDA_SEPARATION_MODEL: UVR-MDX-NET-Voc_FT.onnx
         run: flutter test test/separation_test.dart
+      # ---- La app para publicar (en main y a mano) ----
+      - name: Compilar la app (Windows)
+        if: github.event_name != 'pull_request'
+        run: flutter build windows --release
       # whisper.cpp (letras automáticas): se compila una vez por versión y se
       # guarda en caché; el exe estático va en la carpeta whisper/ de la app.
       - name: Caché de whisper-cli
+        if: github.event_name != 'pull_request'
         id: whisper-cache
         uses: actions/cache@v4
         with:
           path: whisper-cli.exe
           key: whisper-cli-${{ env.WHISPER_VERSION }}-msvc-static
       - name: Compilar whisper.cpp
-        if: steps.whisper-cache.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.whisper-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           git clone --depth 1 --branch $env:WHISPER_VERSION https://github.com/ggml-org/whisper.cpp.git whisper-src
@@ -192,24 +242,57 @@ jobs:
           $exe = Get-ChildItem -Recurse whisper-build -Filter whisper-cli.exe | Select-Object -First 1
           Copy-Item $exe.FullName whisper-cli.exe
       - name: Incluir Whisper en la app
+        if: github.event_name != 'pull_request'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force build/windows/x64/runner/Release/whisper | Out-Null
           Copy-Item whisper-cli.exe build/windows/x64/runner/Release/whisper/
+      # Demucs en la tarjeta gráfica: onnxruntime con DirectML (cualquier
+      # tarjeta NVIDIA, AMD o Intel con DirectX 12). Va con otro nombre
+      # junto al exe porque es una versión distinta de la de sherpa-onnx;
+      # si no carga, la app separa con el procesador.
+      - name: Descargar onnxruntime con DirectML
+        shell: pwsh
+        run: |
+          $ort = 'https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.24.4/microsoft.ml.onnxruntime.directml.1.24.4.nupkg'
+          $dml = 'https://api.nuget.org/v3-flatcontainer/microsoft.ai.directml/1.15.4/microsoft.ai.directml.1.15.4.nupkg'
+          curl.exe -fsSL --retry 4 -o ort-dml.zip $ort
+          curl.exe -fsSL --retry 4 -o directml.zip $dml
+          Expand-Archive ort-dml.zip -DestinationPath ort-dml
+          Expand-Archive directml.zip -DestinationPath directml
+          New-Item -ItemType Directory -Force dml | Out-Null
+          Copy-Item ort-dml/runtimes/win-x64/native/onnxruntime.dll dml/onnxruntime_dml.dll
+          Copy-Item directml/bin/x64-win/DirectML.dll dml/DirectML.dll
+      # Los servidores de GitHub no tienen tarjeta gráfica: la prueba mira
+      # que las DLL cargan y que, sin tarjeta, el error es limpio (la app
+      # separa entonces con el procesador).
+      - name: Separar en la tarjeta gráfica (prueba)
+        if: github.event_name != 'push'
+        env:
+          SONDA_SHERPA_LIB: build/windows/x64/runner/Debug/sherpa-onnx-c-api.dll
+          SONDA_ORT_DML: dml/onnxruntime_dml.dll
+        run: flutter test test/ort_gpu_test.dart
+      - name: Incluir la separación en la tarjeta gráfica
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        run: Copy-Item dml/* build/windows/x64/runner/Release/
       - name: Versión portable (zip)
+        if: github.event_name != 'pull_request'
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath Sonda-portable.zip
       - name: Instalador (.exe)
+        if: github.event_name != 'pull_request'
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer/windows.iss
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Sonda-windows
-          path: |
-            Sonda-Setup.exe
-            Sonda-portable.zip
+      - name: Subir al borrador de la versión
+        if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash tool/ci/subir_borrador.sh Sonda-Setup.exe Sonda-portable.zip
 
   # Linux: un AppImage (un solo archivo, se abre sin instalar nada) hecho en
   # Ubuntu 22.04 para que funcione en distribuciones de 2022 en adelante.
@@ -217,7 +300,7 @@ jobs:
   linux:
     name: AppImage Linux
     needs: test
-    if: github.event_name != 'workflow_dispatch' || inputs.plataformas != 'Mac e iPhone'
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.plataformas != 'Mac e iPhone')
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -253,10 +336,61 @@ jobs:
           ./Sonda-Linux.AppImage --appimage-extract > /dev/null
           test -f squashfs-root/usr/lib/libmpv.so
           LD_LIBRARY_PATH=squashfs-root/usr/lib ldd squashfs-root/usr/lib/libmpv.so | (! grep "not found")
-      - uses: actions/upload-artifact@v4
+      - name: Probador automático (Linux)
+        run: |
+          sudo apt-get install -y xvfb
+          xvfb-run -a flutter test integration_test/app_test.dart -d linux --dart-define=SONDA_TEST=true
+      - name: Subir al borrador de la versión
+        if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash tool/ci/subir_borrador.sh Sonda-Linux.AppImage
+
+  # El probador automático en un móvil Android de verdad (un emulador con
+  # Android 14): misma prueba que en Windows y Linux.
+  probador-android:
+    name: Probador automático (Android)
+    needs: test
+    if: github.event_name != 'push' && (github.event_name != 'workflow_dispatch' || inputs.plataformas != 'Mac e iPhone')
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      # El emulador necesita unos 8 GB libres y la máquina de GitHub trae
+      # solo 5: fuera herramientas que aquí no se usan.
+      - name: Hacer sitio en el disco para el emulador
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/node_modules /opt/ghc \
+            /usr/local/.ghcup /usr/local/share/boost /usr/share/swift \
+            /usr/local/share/powershell /usr/local/share/chromium \
+            "$AGENT_TOOLSDIRECTORY/CodeQL"
+          df -h /
+      - name: Activar la aceleración del emulador (KVM)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
         with:
-          name: Sonda-linux
-          path: Sonda-Linux.AppImage
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Probador automático (Android 14)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disk-size: 4G
+          disable-animations: true
+          script: flutter test integration_test/app_test.dart --dart-define=SONDA_TEST=true
 
   # Mac e iPhone, solo a mano (Actions › Compilar app › Run workflow): los
   # minutos de macOS cuentan x10 en un repositorio privado. Sin cuenta de
@@ -314,14 +448,6 @@ jobs:
           test -e Payload/Runner.app/Frameworks/SherpaOnnxC.framework || echo "::warning::iPhone: falta el separador (SherpaOnnxC.framework)"
           zip -qry Sonda.ipa Payload
           ls -la Sonda.ipa
-      - uses: actions/upload-artifact@v4
-        if: success() || failure()
-        with:
-          name: Sonda-apple
-          if-no-files-found: warn
-          path: |
-            Sonda.dmg
-            Sonda.ipa
       # Se compila solo a mano, así que cada compilación buena se publica
       # (también desde una rama de prueba: la release «apple» es prerelease).
       - name: Publicar en la release «apple»
@@ -353,27 +479,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Versión (pubspec.yaml)
-        id: ver
-        run: |
-          v=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//' | tr -d '[:space:]')
-          echo "tag=v$v" >> "$GITHUB_OUTPUT"
-          echo "num=$v" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v4
-        with:
-          merge-multiple: true
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.ver.outputs.tag }}
-          name: Sonda ${{ steps.ver.outputs.num }}
-          target_commitish: ${{ github.sha }}
-          body: |
-            Descargas directas:
-            - Android: Sonda.apk
-            - Windows: Sonda-Setup.exe (instalador) o Sonda-portable.zip
-            - Linux: Sonda-Linux.AppImage (darle permiso de ejecución y abrirlo)
-          files: |
-            Sonda.apk
-            Sonda-Setup.exe
-            Sonda-portable.zip
-            Sonda-Linux.AppImage
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash tool/ci/publicar.sh

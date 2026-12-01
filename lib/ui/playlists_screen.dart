@@ -1,10 +1,12 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../models/song.dart';
 import 'group_screen.dart';
+import 'playlist_import_screen.dart';
 import 'stats_screen.dart';
 import 'widgets/cover_art.dart';
 import 'widgets/song_tile.dart';
@@ -30,6 +32,15 @@ class PlaylistsScreen extends StatelessWidget {
                       child: Text(
                         'Listas',
                         style: theme.textTheme.headlineMedium,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Traer listas de Spotify',
+                      icon: const Icon(Icons.playlist_add_rounded),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const PlaylistImportScreen(),
+                        ),
                       ),
                     ),
                     IconButton.filledTonal(
@@ -150,6 +161,12 @@ class PlaylistCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, c) {
+        // The cover leaves room for the two lines below it, so a narrow
+        // phone (or big letters) never pushes them out of the card.
+        final below = 8 + MediaQuery.textScalerOf(context).scale(40);
+        final side = c.maxHeight.isFinite
+            ? min(c.maxWidth, c.maxHeight - below)
+            : c.maxWidth;
         return InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: () => Navigator.push(
@@ -161,7 +178,7 @@ class PlaylistCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              PlaylistCover(playlist: playlist, size: c.maxWidth),
+              PlaylistCover(playlist: playlist, size: max(0, side)),
               const SizedBox(height: 8),
               Text(
                 playlist.name,

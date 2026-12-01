@@ -7,16 +7,20 @@ import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'audio_handler.dart';
+import 'compact_window.dart';
 import 'settings_service.dart';
 import 'taskbar_icon.dart';
 
 /// PC niceties: media keys, tray icon (keep playing with the window closed)
 /// and remembering the window size and position.
 class DesktopIntegration with TrayListener, WindowListener {
-  DesktopIntegration(this.player, this.settings);
+  DesktopIntegration(this.player, this.settings, {this.compact});
 
   final MusicHandler player;
   final SettingsService settings;
+
+  /// The mini player and the floating lyrics (not on Mac).
+  final CompactWindow? compact;
 
   static bool get supported =>
       Platform.isWindows || Platform.isLinux || Platform.isMacOS;
@@ -100,6 +104,11 @@ class DesktopIntegration with TrayListener, WindowListener {
             ),
             MenuItem(key: 'next', label: 'Siguiente', disabled: song == null),
             MenuItem(key: 'prev', label: 'Anterior', disabled: song == null),
+            if (compact != null) ...[
+              MenuItem.separator(),
+              MenuItem(key: 'mini', label: 'Miniventana'),
+              MenuItem(key: 'lyrics', label: 'Letra flotante'),
+            ],
             MenuItem.separator(),
             MenuItem(key: 'quit', label: 'Salir'),
           ],
@@ -127,9 +136,18 @@ class DesktopIntegration with TrayListener, WindowListener {
         player.skipToNext();
       case 'prev':
         player.skipToPrevious();
+      case 'mini':
+        unawaited(_compact(CompactMode.mini));
+      case 'lyrics':
+        unawaited(_compact(CompactMode.lyrics));
       case 'quit':
         quit();
     }
+  }
+
+  Future<void> _compact(CompactMode mode) async {
+    await showWindow();
+    await compact?.enter(mode);
   }
 
   Future<void> showWindow() async {
@@ -184,6 +202,12 @@ class DesktopIntegration with TrayListener, WindowListener {
   }
 
   Future<void> _saveBounds() async {
+    final c = compact;
+    if (c != null && c.active) {
+      // The small window: its own place; the big one is kept as it was.
+      await c.rememberPosition();
+      return;
+    }
     try {
       if (await windowManager.isMinimized()) return;
       final r = await windowManager.getBounds();
@@ -211,7 +235,12 @@ class DesktopIntegration with TrayListener, WindowListener {
   Future<void> quit() async {
     if (_quitting) return;
     _quitting = true;
-    await _saveBounds();
+    final big = compact?.bigBounds;
+    if (compact?.active == true && big != null) {
+      settings.windowBounds = [big.left, big.top, big.width, big.height];
+    } else {
+      await _saveBounds();
+    }
     await player.saveSessionNow();
     try {
       await trayManager.destroy();
