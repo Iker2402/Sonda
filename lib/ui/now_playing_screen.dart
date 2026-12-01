@@ -550,55 +550,68 @@ class _BottomActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-      children: [
-        if (showLyricsButton)
-          IconButton(
-            tooltip: 'Letra',
+    final buttons = <Widget>[
+      if (showLyricsButton)
+        IconButton(
+          tooltip: 'Letra',
+          icon: Icon(
+            Icons.lyrics_outlined,
+            color: lyricsOn ? scheme.primary : null,
+          ),
+          isSelected: lyricsOn,
+          onPressed: onLyrics,
+        ),
+      ValueListenableBuilder(
+        valueListenable: player.sleepTick,
+        builder: (context, _, _) {
+          final active = player.sleepAt != null || player.sleepAtEndOfSong;
+          return IconButton(
+            tooltip: 'Temporizador',
             icon: Icon(
-              Icons.lyrics_outlined,
-              color: lyricsOn ? scheme.primary : null,
+              Icons.bedtime_outlined,
+              color: active ? scheme.primary : null,
             ),
-            isSelected: lyricsOn,
-            onPressed: onLyrics,
-          ),
-        ValueListenableBuilder(
-          valueListenable: player.sleepTick,
-          builder: (context, _, _) {
-            final active = player.sleepAt != null || player.sleepAtEndOfSong;
-            return IconButton(
-              tooltip: 'Temporizador',
-              icon: Icon(
-                Icons.bedtime_outlined,
-                color: active ? scheme.primary : null,
-              ),
-              onPressed: () => showSleepTimerSheet(context),
-            );
-          },
-        ),
+            onPressed: () => showSleepTimerSheet(context),
+          );
+        },
+      ),
+      IconButton(
+        tooltip: 'Sonido: volumen y ecualizador',
+        icon: const Icon(Icons.volume_up_rounded),
+        onPressed: () => showSoundSheet(context),
+      ),
+      if (song.isVideo)
         IconButton(
-          tooltip: 'Sonido: volumen y ecualizador',
-          icon: const Icon(Icons.volume_up_rounded),
-          onPressed: () => showSoundSheet(context),
+          tooltip: 'Ver vídeo',
+          icon: const Icon(Icons.movie_outlined),
+          onPressed: () => openVideo(context, song),
         ),
-        if (song.isVideo)
-          IconButton(
-            tooltip: 'Ver vídeo',
-            icon: const Icon(Icons.movie_outlined),
-            onPressed: () => openVideo(context, song),
-          ),
-        IconButton(
-          tooltip: 'Fundido y velocidad',
-          icon: const Icon(Icons.tune_rounded),
-          onPressed: () => showMixSheet(context),
-        ),
-        IconButton(
-          tooltip: 'Cola',
-          icon: const Icon(Icons.queue_music_rounded),
-          onPressed: () => showQueueSheet(context),
-        ),
-      ],
+      IconButton(
+        tooltip: 'Fundido y velocidad',
+        icon: const Icon(Icons.tune_rounded),
+        onPressed: () => showMixSheet(context),
+      ),
+      IconButton(
+        tooltip: 'Cola',
+        icon: const Icon(Icons.queue_music_rounded),
+        onPressed: () => showQueueSheet(context),
+      ),
+    ];
+    final row = Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: buttons,
+    );
+    // A narrow phone with a video song (one button more) gets them a
+    // little smaller instead of cut off.
+    return LayoutBuilder(
+      builder: (context, c) {
+        final need = buttons.length * 48.0;
+        if (c.maxWidth >= need) return row;
+        return FittedBox(
+          fit: BoxFit.scaleDown,
+          child: SizedBox(width: need, child: row),
+        );
+      },
     );
   }
 }

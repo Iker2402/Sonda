@@ -132,7 +132,11 @@ class _ExoBackend extends VideoBackend {
 
   @override
   Widget buildView({BoxFit fit = BoxFit.contain}) {
-    final c = _c!;
+    final c = _c;
+    // Nothing to show until the video is open.
+    if (c == null || !c.value.isInitialized || c.value.size.isEmpty) {
+      return const SizedBox.expand();
+    }
     return SizedBox.expand(
       child: FittedBox(
         fit: fit,

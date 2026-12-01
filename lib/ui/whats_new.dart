@@ -8,6 +8,7 @@ import '../app_state.dart';
 const changelog = <String, List<String>>{
   '1.22.1': [
     'Arreglado: el vídeo de fondo no se veía desde la 1.19 (en el PC y en el móvil), salvo con «Vídeo de fondo en alta resolución» activado. Ahora se ve otra vez, también en resolución normal, que es la que viene puesta.',
+    'Android: arreglada la portada viva de las canciones con vídeo, que fallaba al abrir el reproductor. En los móviles estrechos, los botones de abajo del reproductor ya no se salen de la pantalla con una canción con vídeo.',
     'El probador automático ahora mira la pantalla de verdad: reproduce un vídeo que parpadea y comprueba que se ve en el fondo, en la portada viva y a pantalla completa, en Windows y en Android, antes de publicar cada versión.',
   ],
   '1.22.0': [
