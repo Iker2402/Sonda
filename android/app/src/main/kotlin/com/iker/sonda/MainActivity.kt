@@ -133,6 +133,9 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        // Before anything else: if Sonda closes by itself, the next start
+        // can tell why (see CrashReport).
+        CrashReport.install(applicationContext)
         super.configureFlutterEngine(flutterEngine)
         // Unplugged headphones and calls, for when the music plays
         // alongside other apps (see AudioWatch).
@@ -254,6 +257,17 @@ class MainActivity : AudioServiceActivity() {
                             "metered" to cm.isActiveNetworkMetered,
                         )
                     )
+                    return@setMethodCallHandler
+                }
+                if (call.method == "lastClose") {
+                    executor.execute {
+                        val last = try {
+                            CrashReport.last(applicationContext)
+                        } catch (e: Throwable) {
+                            null
+                        }
+                        mainHandler.post { result.success(last) }
+                    }
                     return@setMethodCallHandler
                 }
                 if (call.method != "info") {

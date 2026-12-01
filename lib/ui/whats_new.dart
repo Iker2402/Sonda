@@ -6,6 +6,10 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.22.2': [
+    'Android: el vídeo de fondo vuelve a funcionar exactamente como en la 1.18, la forma que ya iba bien en los móviles. La portada viva del reproductor deja de momento el vídeo en el móvil y se queda con la imagen (sigue flotando y latiendo con la música).',
+    'Android: si Sonda se cierra sola, la próxima vez que la abras te dice por qué, con un botón para copiar el informe y pasárselo a Claude, que así puede arreglarlo a la primera.',
+  ],
   '1.22.1': [
     'Arreglado: el vídeo de fondo no se veía desde la 1.19 (en el PC y en el móvil), salvo con «Vídeo de fondo en alta resolución» activado. Ahora se ve otra vez, también en resolución normal, que es la que viene puesta.',
     'Android: arreglada la portada viva de las canciones con vídeo, que fallaba al abrir el reproductor. En los móviles estrechos, los botones de abajo del reproductor ya no se salen de la pantalla con una canción con vídeo.',
