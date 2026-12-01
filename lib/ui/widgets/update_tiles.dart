@@ -26,13 +26,17 @@ class UpdateState extends ChangeNotifier {
 
   /// Asks GitHub now. Returns what it found (null: up to date or error).
   Future<UpdateInfo?> checkNow() async {
-    if (checking) return available;
+    final token = settings.githubToken;
+    if (token.isEmpty || checking) return available;
     _set(() {
       checking = true;
       error = null;
     });
     try {
-      final found = await Updates.check(current: await appVersion());
+      final found = await Updates.check(
+        token: token,
+        current: await appVersion(),
+      );
       settings.lastUpdateCheck = DateTime.now().millisecondsSinceEpoch;
       _set(() {
         available = found;
@@ -53,9 +57,13 @@ class UpdateState extends ChangeNotifier {
     return null;
   }
 
-  /// At start: at most twice a day, and only with the switch on.
+  /// At start: at most twice a day, and only with the key and the switch.
   Future<void> checkByItself() async {
-    if (!Updates.supported || !settings.updateCheck) return;
+    if (!Updates.supported ||
+        !settings.updateCheck ||
+        settings.githubToken.isEmpty) {
+      return;
+    }
     final since =
         DateTime.now().millisecondsSinceEpoch - settings.lastUpdateCheck;
     if (since < const Duration(hours: 12).inMilliseconds) return;
@@ -87,6 +95,7 @@ class UpdateState extends ChangeNotifier {
     try {
       final file = await Updates.download(
         u,
+        token: settings.githubToken,
         dir: Updates.downloadDir(await getTemporaryDirectory()),
         onProgress: (x) {
           if (x - (downloading ?? 0) >= 0.01 || x >= 1) {
@@ -109,7 +118,8 @@ class UpdateState extends ChangeNotifier {
 
 final updateState = UpdateState();
 
-/// Ajustes › Acerca de: look for a new version and the automatic notice.
+/// Ajustes › Acerca de: look for a new version, the GitHub key and the
+/// automatic notice.
 class UpdateTiles extends StatelessWidget {
   const UpdateTiles({super.key});
 
@@ -120,8 +130,11 @@ class UpdateTiles extends StatelessWidget {
       listenable: Listenable.merge([updateState, settings]),
       builder: (context, _) {
         final s = updateState;
+        final hasKey = settings.githubToken.isNotEmpty;
         final String status;
-        if (s.downloading != null) {
+        if (!hasKey) {
+          status = 'Pon tu clave de GitHub y Sonda se actualizará sola';
+        } else if (s.downloading != null) {
           status = 'Descargando… ${(s.downloading! * 100).round()} %';
         } else if (s.checking) {
           status = 'Mirando en GitHub…';
@@ -152,11 +165,25 @@ class UpdateTiles extends StatelessWidget {
                     )
                   : null,
               onTap: () async {
+                if (!hasKey) {
+                  await _askToken(context);
+                  return;
+                }
                 final found = s.available ?? await s.checkNow();
                 if (found != null && context.mounted) {
                   await showUpdateDialog(context);
                 }
               },
+            ),
+            ListTile(
+              leading: const Icon(Icons.key_rounded),
+              title: const Text('Clave de GitHub'),
+              subtitle: Text(
+                hasKey
+                    ? 'Puesta (solo lectura del repositorio Sonda)'
+                    : 'Sin poner: hace falta porque el repositorio es privado',
+              ),
+              onTap: () => _askToken(context),
             ),
             SwitchListTile(
               secondary: const Icon(Icons.notifications_active_outlined),
@@ -165,13 +192,80 @@ class UpdateTiles extends StatelessWidget {
                 'Al abrir Sonda, como mucho dos veces al día',
               ),
               value: settings.updateCheck,
-              onChanged: (v) => settings.updateCheck = v,
+              onChanged: hasKey ? (v) => settings.updateCheck = v : null,
             ),
           ],
         );
       },
     );
   }
+}
+
+Future<void> _askToken(BuildContext context) async {
+  final ctrl = TextEditingController();
+  final hasKey = settings.githubToken.isNotEmpty;
+  final result = await showDialog<String>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: const Text('Clave de GitHub'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Sonda está en un repositorio privado, así que GitHub solo deja '
+              'ver las versiones nuevas con tu clave. Hazla una vez:\n\n'
+              '1. github.com › tu foto › Settings › Developer settings › '
+              'Personal access tokens › Fine-grained tokens › Generate new token.\n'
+              '2. Nombre: «Sonda». Caducidad: la que quieras.\n'
+              '3. Repository access: Only select repositories › Sonda.\n'
+              '4. Permissions › Repository permissions › Contents: Read-only.\n'
+              '5. Generate token, cópiala y pégala aquí.\n\n'
+              'Solo puede leer Sonda, y Sonda solo la envía a GitHub.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              obscureText: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: InputDecoration(
+                labelText: hasKey ? 'Clave nueva' : 'Clave',
+                hintText: 'github_pat_…',
+              ),
+              onSubmitted: (v) => Navigator.pop(d, v.trim()),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        if (hasKey)
+          TextButton(
+            onPressed: () => Navigator.pop(d, ''),
+            child: const Text('Quitar'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.pop(d),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(d, ctrl.text.trim()),
+          child: const Text('Guardar'),
+        ),
+      ],
+    ),
+  );
+  if (result == null) return;
+  settings.githubToken = result;
+  updateState
+    ..available = null
+    ..upToDate = false
+    ..error = null;
+  if (result.isEmpty) return;
+  // Tried at once, so a wrong key shows now and not in a week.
+  final found = await updateState.checkNow();
+  if (found != null && context.mounted) await showUpdateDialog(context);
 }
 
 /// The new version, what it brings, and «Actualizar».

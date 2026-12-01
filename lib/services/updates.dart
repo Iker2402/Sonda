@@ -34,11 +34,13 @@ class UpdateException implements Exception {
   String toString() => message;
 }
 
-/// Updates from Sonda's own GitHub releases (the repository is public, so
-/// no key is needed). Sonda sees the newest version, downloads the file for
-/// this device and installs it: Android shows its usual "update this app?"
-/// window, Windows runs the installer by itself and reopens Sonda, the
-/// Linux AppImage replaces itself.
+/// Updates from Sonda's own GitHub releases. The repository is private, so
+/// GitHub only answers with the owner's key: a fine-grained token that can
+/// only read this repository, pasted once in Ajustes. With it Sonda sees the
+/// newest version, downloads the file for this device and installs it:
+/// Android shows its usual "update this app?" window, Windows runs the
+/// installer by itself and reopens Sonda, the Linux AppImage replaces
+/// itself. The key only ever goes to api.github.com.
 class Updates {
   static const repo = 'Iker2402/Sonda';
 
@@ -94,6 +96,7 @@ class Updates {
   /// The newest published version if it is newer than [current] and has a
   /// file for this device; null when Sonda is up to date.
   static Future<UpdateInfo?> check({
+    required String token,
     required String current,
     String? asset,
   }) async {
@@ -103,19 +106,22 @@ class Updates {
       final req = await client
           .getUrl(api.replace(path: '/repos/$repo/releases/latest'))
           .timeout(const Duration(seconds: 15));
-      _headers(req);
+      _auth(req, token);
       req.headers.set('Accept', 'application/vnd.github+json');
       final res = await req.close().timeout(const Duration(seconds: 20));
       final text = await utf8.decoder.bind(res).join();
       switch (res.statusCode) {
         case 200:
           break;
-        case 403 || 429:
+        case 401:
           throw UpdateException(
-            'GitHub pide esperar un poco entre consultas; prueba más tarde',
+            'GitHub no acepta la clave (¿caducada o mal copiada?)',
           );
-        case 404:
-          throw UpdateException('GitHub no encuentra las versiones de Sonda');
+        case 403 || 404:
+          throw UpdateException(
+            'La clave no puede leer el repositorio Sonda: dale permiso de '
+            'lectura de «Contents» solo para Sonda',
+          );
         default:
           throw UpdateException('GitHub respondió ${res.statusCode}');
       }
@@ -139,14 +145,17 @@ class Updates {
     }
   }
 
-  static void _headers(HttpClientRequest req) {
-    req.headers.set('X-GitHub-Api-Version', '2022-11-28');
+  static void _auth(HttpClientRequest req, String token) {
+    req.headers
+      ..set('Authorization', 'Bearer ${token.trim()}')
+      ..set('X-GitHub-Api-Version', '2022-11-28');
   }
 
   /// Downloads [u]'s file into [dir]. GitHub answers the API address with
-  /// a short-lived link to its file store.
+  /// a short-lived link to its file store, which is fetched without the key.
   static Future<File> download(
     UpdateInfo u, {
+    required String token,
     required Directory dir,
     void Function(double done)? onProgress,
   }) async {
@@ -155,7 +164,7 @@ class Updates {
     try {
       var req = await client.getUrl(u.assetUrl);
       req.followRedirects = false;
-      _headers(req);
+      _auth(req, token);
       req.headers.set('Accept', 'application/octet-stream');
       var res = await req.close();
       if (res.isRedirect) {
