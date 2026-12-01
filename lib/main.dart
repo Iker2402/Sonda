@@ -11,11 +11,15 @@ import 'services/fusion/fusion_jobs.dart';
 import 'services/home_widget.dart';
 import 'services/audio_handler.dart';
 import 'services/backup_service.dart';
+import 'services/compact_window.dart';
 import 'services/desktop_integration.dart';
+import 'services/discord_presence.dart';
 import 'services/downloads_watcher.dart';
 import 'services/sound_service.dart';
 import 'services/library_service.dart';
 import 'services/mpv_tuning.dart';
+import 'services/online_tags.dart';
+import 'services/output_profiles.dart';
 import 'services/power.dart';
 import 'services/settings_service.dart';
 import 'services/sync_service.dart';
@@ -25,6 +29,7 @@ import 'test_mode.dart';
 import 'ui/app.dart';
 import 'ui/widgets/entrance.dart';
 import 'ui/widgets/sonda_logo.dart';
+import 'ui/widgets/update_tiles.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -51,13 +56,14 @@ Future<void> main(List<String> args) async {
   await DesktopIntegration.prepare();
   settings = SettingsService();
   await settings.load();
+  if (CompactWindow.supported) compactWindow = CompactWindow(settings);
   await Power.instance.init(settings);
   library = LibraryService(settings);
   await library.load();
   sound = SoundService(settings);
   backup = BackupService(library);
   downloads = DownloadsWatcher(library, settings);
-  sync = SyncService(library, backup);
+  sync = SyncService(library, backup, settings);
   whisper = WhisperService(library, settings);
   separation = SeparationService(library, settings);
   fusionJobs = FusionJobs(library, separation);
@@ -72,6 +78,12 @@ Future<void> main(List<String> args) async {
     }
   };
   unawaited(sound.init());
+  // Each output (speaker, headphones, Bluetooth, the car) keeps its sound.
+  final outputSource = sondaTestMode ? null : OutputSource.forPlatform();
+  if (outputSource != null) {
+    outputs = OutputProfiles(settings, sound, outputSource);
+    unawaited(outputs!.start());
+  }
 
   player = await AudioService.init(
     builder: () => MusicHandler(library, settings, sound),
@@ -83,6 +95,12 @@ Future<void> main(List<String> args) async {
       androidNotificationIcon: 'drawable/ic_stat_music',
       androidStopForegroundOnPause: true,
       preloadArtwork: true,
+      // Android Auto: search (also by voice), and lists rather than icons.
+      androidBrowsableRootExtras: {
+        'android.media.browse.SEARCH_SUPPORTED': true,
+        'android.media.browse.CONTENT_STYLE_BROWSABLE_HINT': 1,
+        'android.media.browse.CONTENT_STYLE_PLAYABLE_HINT': 1,
+      },
     ),
   );
   // Never keep the app from opening because the last song will not load.
@@ -96,6 +114,37 @@ Future<void> main(List<String> args) async {
   // Analyse songs imported before this version (one at a time, in background).
   _whenVisible(const Duration(seconds: 8), library.scheduleAnalysis);
   _whenVisible(const Duration(seconds: 5), library.scheduleVideoCovers);
+  // Album, year, genre and cover from MusicBrainz for the songs that lack
+  // them (only with internet; on the phone, only on wifi).
+  void onlineTags() => unawaited(OnlineTags.runByItself(library, settings));
+  library.onSongsAdded = onlineTags;
+  _whenVisible(const Duration(seconds: 20), onlineTags);
+  // Wi-Fi sync by itself with the paired devices: always on the PC; on the
+  // phone only while Sonda is on screen.
+  if (!sondaTestMode) {
+    sync.onAutoNews = (text) =>
+        appMessenger.currentState?.showSnackBar(SnackBar(content: Text(text)));
+    void autoSync() {
+      final s = WidgetsBinding.instance.lifecycleState;
+      unawaited(
+        sync.setAutoWanted(
+          !Platform.isAndroid ||
+              s == AppLifecycleState.resumed ||
+              s == AppLifecycleState.inactive,
+        ),
+      );
+    }
+
+    AppLifecycleListener(onStateChange: (_) => autoSync());
+    _whenVisible(const Duration(seconds: 6), autoSync);
+  }
+  // A new version in GitHub (only with the key set in Ajustes).
+  if (!sondaTestMode) {
+    _whenVisible(
+      const Duration(seconds: 30),
+      () => unawaited(updateState.checkByItself()),
+    );
+  }
 
   final splash = settings.splashEnabled && !sondaTestMode;
   runApp(MusicApp(showSplash: splash));
@@ -112,8 +161,11 @@ Future<void> main(List<String> args) async {
   // Android: the home screen widget follows what is playing.
   if (HomeWidgetSync.supported) HomeWidgetSync(player, library).start();
   if (DesktopIntegration.supported) {
-    desktop = DesktopIntegration(player, settings);
+    desktop = DesktopIntegration(player, settings, compact: compactWindow);
     await desktop.init();
+  }
+  if (DiscordPresence.supported && !sondaTestMode) {
+    discordPresence = DiscordPresence(player, settings)..start();
   }
 
   // PC: "Abrir con…" / dragging files onto the .exe imports them.

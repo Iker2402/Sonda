@@ -56,6 +56,30 @@ class LibraryService extends ChangeNotifier {
   final Map<String, Song> _songs = {};
   final List<Playlist> playlists = [];
 
+  /// What was deleted here (song ids, `k:` + the original file's key, and
+  /// list ids), so the Wi-Fi sync never brings it back from the other
+  /// device. Importing or restoring the same thing again clears it.
+  final Set<String> deletedSongs = {};
+  final Set<String> deletedPlaylists = {};
+  static const _maxDeleted = 5000;
+
+  bool isDeletedSong(Song s) =>
+      deletedSongs.contains(s.id) ||
+      (s.sourceKey != null && deletedSongs.contains('k:${s.sourceKey}'));
+
+  void _forgetDeleted(Song s) {
+    deletedSongs.remove(s.id);
+    if (s.sourceKey != null) deletedSongs.remove('k:${s.sourceKey}');
+  }
+
+  static void _cap(Set<String> set) {
+    if (set.length <= _maxDeleted) return;
+    final keep = set.skip(set.length - _maxDeleted).toList();
+    set
+      ..clear()
+      ..addAll(keep);
+  }
+
   final ValueNotifier<ImportProgress?> importProgress = ValueNotifier(null);
 
   /// Called when a song is removed so the player can drop it from the queue.
@@ -112,6 +136,13 @@ class LibraryService extends ChangeNotifier {
           final e = j as List;
           plays.add((id: e[0] as String, at: (e[1] as num).toInt()));
         }
+        final deleted = data['deleted'] as Map<String, dynamic>? ?? const {};
+        deletedSongs.addAll(
+          (deleted['songs'] as List? ?? const []).cast<String>(),
+        );
+        deletedPlaylists.addAll(
+          (deleted['playlists'] as List? ?? const []).cast<String>(),
+        );
       } catch (e) {
         // Keep a copy of the broken file instead of silently losing it.
         await f.copy(
@@ -333,6 +364,7 @@ class LibraryService extends ChangeNotifier {
         final song = await _importOne(src, key);
         existingKeys.add(key);
         _songs[song.id] = song;
+        _forgetDeleted(song);
         result.added++;
         // Refresh the list every few songs so big imports feel alive.
         if (result.added % 5 == 0) notifyListeners();
@@ -345,6 +377,7 @@ class LibraryService extends ChangeNotifier {
     _scheduleSave();
     notifyListeners();
     scheduleAnalysis();
+    if (result.added > 0) onSongsAdded?.call();
     return result;
   }
 
@@ -664,6 +697,9 @@ class LibraryService extends ChangeNotifier {
   /// Lets the player refresh the notification artwork after a new cover.
   void Function(Song song)? onCoverChanged;
 
+  /// After an import (MusicBrainz fills in what the new songs lack).
+  VoidCallback? onSongsAdded;
+
   // ---------------------------------------------------------------- edits
 
   void update(Song s) {
@@ -675,6 +711,7 @@ class LibraryService extends ChangeNotifier {
   /// Adds a song whose files are already in place (restored from a copy).
   void addRestored(Song s) {
     _songs[s.id] = s;
+    _forgetDeleted(s);
     _scheduleSave();
     notifyListeners();
     if (_needsAnalysis(s)) scheduleAnalysis();
@@ -723,14 +760,40 @@ class LibraryService extends ChangeNotifier {
   }
 
   /// Adds a playlist that keeps its original id (restored from a copy).
+  /// Gives [pl] the name and songs that the Wi-Fi sync agreed on (only
+  /// the songs that are here), with the date of that version.
+  void applyPlaylist(
+    Playlist pl, {
+    required String name,
+    required List<String> ids,
+    required int updatedAt,
+  }) {
+    final kept = ids.where(_songs.containsKey).toSet().toList();
+    if (pl.name == name &&
+        pl.updatedAt == updatedAt &&
+        listEquals(pl.songIds, kept)) {
+      return;
+    }
+    pl
+      ..name = name
+      ..updatedAt = updatedAt;
+    pl.songIds
+      ..clear()
+      ..addAll(kept);
+    _scheduleSave();
+    notifyListeners();
+  }
+
   void restorePlaylist(Playlist pl) {
     playlists.add(pl);
+    deletedPlaylists.remove(pl.id);
     _scheduleSave();
     notifyListeners();
   }
 
   void toggleFavorite(Song s) {
     s.favorite = !s.favorite;
+    s.favoriteAt = DateTime.now().millisecondsSinceEpoch;
     update(s);
   }
 
@@ -894,6 +957,9 @@ class LibraryService extends ChangeNotifier {
 
   Future<void> delete(Song s) async {
     _songs.remove(s.id);
+    deletedSongs.add(s.id);
+    if (s.sourceKey != null) deletedSongs.add('k:${s.sourceKey}');
+    _cap(deletedSongs);
     for (final pl in playlists) {
       pl.songIds.remove(s.id);
     }
@@ -910,6 +976,60 @@ class LibraryService extends ChangeNotifier {
     }
   }
 
+  /// Leaves only [keep] of a song kept several times: it takes the plays,
+  /// the favourite, the lyrics, the cover and the data it lacks from the
+  /// [others], and their place in every playlist. Then the others go.
+  Future<void> mergeDuplicates(Song keep, List<Song> others) async {
+    for (final o in others) {
+      if (o.id == keep.id || !_songs.containsKey(o.id)) continue;
+      if (o.favorite && !keep.favorite) {
+        keep.favorite = true;
+        keep.favoriteAt = max(keep.favoriteAt, o.favoriteAt);
+      }
+      keep.playCount += o.playCount;
+      keep.lastPlayedAt = max(keep.lastPlayedAt, o.lastPlayedAt);
+      if (keep.album.trim().isEmpty && o.album.trim().isNotEmpty) {
+        keep.album = o.album;
+      }
+      if (keep.artist == unknownArtist && o.artist != unknownArtist) {
+        keep.artist = o.artist;
+      }
+      keep.year ??= o.year;
+      if ((keep.genre ?? '').trim().isEmpty) keep.genre = o.genre;
+      if ((keep.description ?? '').trim().isEmpty) {
+        keep.description = o.description;
+      }
+      if (keep.lyricsFile == null && o.lyricsFile != null) {
+        final text = await readLyrics(o);
+        if (text != null && text.trim().isNotEmpty) {
+          await saveLyrics(keep, text);
+        }
+      }
+      final cover = coverPath(o);
+      if (keep.coverFile == null && cover != null) {
+        try {
+          await setCoverFromBytes(keep, await File(cover).readAsBytes());
+        } catch (_) {}
+      }
+      for (final pl in playlists) {
+        if (pl.songIds.contains(o.id)) pl.touch();
+        for (var i = 0; i < pl.songIds.length; i++) {
+          if (pl.songIds[i] != o.id) continue;
+          if (pl.songIds.contains(keep.id)) {
+            pl.songIds.removeAt(i--);
+          } else {
+            pl.songIds[i] = keep.id;
+          }
+        }
+      }
+      for (var i = 0; i < plays.length; i++) {
+        if (plays[i].id == o.id) plays[i] = (id: keep.id, at: plays[i].at);
+      }
+      await delete(o);
+    }
+    update(keep);
+  }
+
   // ---------------------------------------------------------------- playlists
 
   Playlist createPlaylist(String name, [List<String> songIds = const []]) {
@@ -917,6 +1037,7 @@ class LibraryService extends ChangeNotifier {
       id: _newId(),
       name: name.trim().isEmpty ? 'Nueva lista' : name.trim(),
       songIds: [...songIds],
+      updatedAt: DateTime.now().millisecondsSinceEpoch,
     );
     playlists.add(pl);
     _scheduleSave();
@@ -926,12 +1047,15 @@ class LibraryService extends ChangeNotifier {
 
   void renamePlaylist(Playlist pl, String name) {
     pl.name = name.trim().isEmpty ? pl.name : name.trim();
+    pl.touch();
     _scheduleSave();
     notifyListeners();
   }
 
   void deletePlaylist(Playlist pl) {
     playlists.remove(pl);
+    deletedPlaylists.add(pl.id);
+    _cap(deletedPlaylists);
     final c = playlistCoverPath(pl);
     if (c != null) _deleteQuietly(c);
     _scheduleSave();
@@ -942,12 +1066,14 @@ class LibraryService extends ChangeNotifier {
     for (final id in ids) {
       if (!pl.songIds.contains(id)) pl.songIds.add(id);
     }
+    pl.touch();
     _scheduleSave();
     notifyListeners();
   }
 
   void removeFromPlaylist(Playlist pl, String id) {
     pl.songIds.remove(id);
+    pl.touch();
     _scheduleSave();
     notifyListeners();
   }
@@ -960,6 +1086,7 @@ class LibraryService extends ChangeNotifier {
       ..clear()
       ..addAll(ids)
       ..addAll(rest);
+    pl.touch();
     _scheduleSave();
     notifyListeners();
   }
@@ -968,6 +1095,7 @@ class LibraryService extends ChangeNotifier {
   void insertInPlaylist(Playlist pl, String id, int index) {
     if (pl.songIds.contains(id)) return;
     pl.songIds.insert(index.clamp(0, pl.songIds.length), id);
+    pl.touch();
     _scheduleSave();
     notifyListeners();
   }
@@ -975,6 +1103,7 @@ class LibraryService extends ChangeNotifier {
   void reorderPlaylist(Playlist pl, int oldIndex, int newIndex) {
     final id = pl.songIds.removeAt(oldIndex);
     pl.songIds.insert(newIndex, id);
+    pl.touch();
     _scheduleSave();
     notifyListeners();
   }
@@ -1020,6 +1149,11 @@ class LibraryService extends ChangeNotifier {
       'plays': [
         for (final e in plays) [e.id, e.at],
       ],
+      if (deletedSongs.isNotEmpty || deletedPlaylists.isNotEmpty)
+        'deleted': {
+          'songs': deletedSongs.toList(),
+          'playlists': deletedPlaylists.toList(),
+        },
     };
     final path = _indexFile.path;
     final next = _saving

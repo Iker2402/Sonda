@@ -11,6 +11,7 @@ import '../models/song.dart';
 import 'fusion/demucs.dart';
 import 'fusion/drums.dart';
 import 'fusion/mashup_analysis.dart';
+import 'fusion/ort.dart' show Ort;
 import 'fusion/separation.dart';
 import 'library_service.dart';
 import 'settings_service.dart';
@@ -131,6 +132,10 @@ class SeparationService extends ChangeNotifier {
   /// Whether this device can split songs at all (the library is not there
   /// on 32-bit phones).
   bool get available => _available ??= separationAvailable();
+
+  /// Windows with the graphics-card onnxruntime next to the exe: Demucs
+  /// can run there (see [SettingsService.separationGpu]).
+  bool get gpuAvailable => Ort.gpuLibPath != null;
 
   Directory get modelsDir =>
       Directory(p.join(library.root.parent.path, 'separacion'));
@@ -376,6 +381,7 @@ class SeparationService extends ChangeNotifier {
             drumsPath: drums,
             cancelMark: cancelMark,
             threads: defaultSeparationThreads(),
+            gpu: gpuAvailable && settings.separationGpu,
             onProgress: onProgress,
           )
         : await separateSong(

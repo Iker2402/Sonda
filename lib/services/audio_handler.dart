@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../models/song.dart';
+import 'car_browser.dart';
 import 'sound_service.dart';
 import 'library_service.dart';
 import 'power.dart';
@@ -803,6 +804,46 @@ class MusicHandler extends BaseAudioHandler with SeekHandler {
       return;
     }
     await _playIndex(_index - 1);
+  }
+
+  // ------------------------------------------------- Android Auto, voice
+
+  late final CarBrowser _car = CarBrowser(library);
+
+  @override
+  Future<List<MediaItem>> getChildren(
+    String parentMediaId, [
+    Map<String, dynamic>? options,
+  ]) async => _car.children(parentMediaId, current: currentSong.value);
+
+  @override
+  Future<MediaItem?> getMediaItem(String mediaId) async => _car.item(mediaId);
+
+  @override
+  Future<List<MediaItem>> search(
+    String query, [
+    Map<String, dynamic>? extras,
+  ]) async => _car.search(query);
+
+  @override
+  Future<void> playFromMediaId(
+    String mediaId, [
+    Map<String, dynamic>? extras,
+  ]) async {
+    final what = _car.toPlay(mediaId);
+    if (what == null) return;
+    await playSongs(what.songs, start: what.start, shuffle: what.shuffle);
+  }
+
+  /// «Ok Google, pon … en Sonda».
+  @override
+  Future<void> playFromSearch(
+    String query, [
+    Map<String, dynamic>? extras,
+  ]) async {
+    final what = _car.fromVoice(query);
+    if (what == null) return;
+    await playSongs(what.songs, start: what.start, shuffle: what.shuffle);
   }
 
   @override

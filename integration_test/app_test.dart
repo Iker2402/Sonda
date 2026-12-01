@@ -1,7 +1,9 @@
 // The automatic tester: the real app, on a real Android phone (an emulator)
 // and on Windows and Linux, in GitHub before each version is published.
 // It imports songs, plays them, goes through the main screens and checks the
-// things that broke before or are new. Any error on screen fails it.
+// things that broke before or are new (1.19: gapless, album loudness,
+// crossfade; 1.20: repeated songs, Spotify lists, living covers). Any error
+// on screen fails it.
 //
 //   flutter test integration_test/app_test.dart -d linux \
 //     --dart-define=SONDA_TEST=true
@@ -19,9 +21,14 @@ import 'package:path/path.dart' as p;
 import 'package:sonda/app_state.dart';
 import 'package:sonda/main.dart' as app;
 import 'package:sonda/models/song.dart';
+import 'package:sonda/services/library_service.dart';
+import 'package:sonda/services/playlist_import.dart';
 import 'package:sonda/services/sound_service.dart';
 import 'package:sonda/test_mode.dart';
+import 'package:sonda/ui/duplicates_screen.dart';
 import 'package:sonda/ui/settings_screen.dart';
+import 'package:sonda/ui/widgets/living_cover.dart';
+import 'package:sonda/ui/widgets/mini_player.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -181,6 +188,15 @@ void main() {
       await player.pause();
     }
 
+    // A second copy of «Uno», named a bit differently (1.20: repeated songs).
+    final copy = await _tone(
+      dir,
+      'Banda Prueba - Uno (Remastered).wav',
+      440,
+      8,
+    );
+    expect((await library.importPaths([copy])).added, 1);
+
     // ------------------------------------------------- the main screens
     for (final tab in ['Canciones', 'Listas', 'Inicio']) {
       await tester.tap(find.text(tab).last);
@@ -208,13 +224,69 @@ void main() {
     expect(settings.backdropHighRes, !before, reason: 'el interruptor cambia');
     settings.backdropHighRes = before;
 
+    // Repeated songs: found, and joined keeping the plays and the lists.
+    final copies = library.allSongs.where((s) => s.title.startsWith('Uno'));
+    expect(copies, hasLength(2));
+    final inList = library.createPlaylist('Repetidas', [
+      for (final s in copies) s.id,
+    ]);
+    final repeated = find.text('Buscar canciones repetidas');
+    await tester.scrollUntilVisible(
+      repeated,
+      300,
+      scrollable: find
+          .descendant(
+            of: find.byType(SettingsScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.tap(repeated);
+    await _pumpFor(tester, const Duration(seconds: 2));
+    expect(find.byType(DuplicatesScreen), findsOneWidget);
+    await tester.tap(find.text('Juntar'));
+    await _pumpFor(tester, const Duration(seconds: 2));
+    expect(find.text('No hay canciones repetidas'), findsOneWidget);
+    final kept = library.allSongs.where((s) => s.title.startsWith('Uno'));
+    expect(kept, hasLength(1), reason: 'queda una copia');
+    expect(inList.songIds, [kept.single.id], reason: 'la lista la conserva');
+    await tester.pageBack();
+    await _pumpFor(tester, const Duration(seconds: 1));
+
+    // Playlists from Spotify: the screen opens and the songs are matched.
+    await tester.tap(find.text('Listas').last);
+    await _pumpFor(tester, const Duration(seconds: 1));
+    await tester.tap(find.byTooltip('Traer listas de Spotify'));
+    await _pumpFor(tester, const Duration(seconds: 2));
+    expect(find.text('Elegir archivo'), findsOneWidget);
+    await tester.pageBack();
+    await _pumpFor(tester, const Duration(seconds: 1));
+    final spotify = parseSpotifyJson(
+      '{"playlists":[{"name":"De Spotify","items":['
+      '{"track":{"trackName":"Dos - Remastered 2011","artistName":"Banda Prueba"}},'
+      '{"track":{"trackName":"No la tengo","artistName":"Nadie"}}]}]}',
+    ).single;
+    final matched = matchTracks(
+      spotify.tracks,
+      library.allSongs,
+      unknownArtist: LibraryService.unknownArtist,
+    );
+    expect(matched.map((s) => s?.title), ['Dos', null]);
+
     // ------------------------------------------- the player screen
     await tester.tap(find.text('Inicio').last);
     await _pumpFor(tester, const Duration(seconds: 1));
     await player.playSongs([song('Suelta')]);
     await _pumpFor(tester, const Duration(seconds: 2));
     expect(player.position, greaterThan(Duration.zero), reason: 'avanza');
+    // The player screen with its living cover (1.20).
+    openNowPlaying(tester.element(find.text('Inicio').last));
+    await _pumpFor(tester, const Duration(seconds: 3));
+    expect(find.byType(LivingCover), findsOneWidget);
     await player.pause();
+    await _pumpFor(tester, const Duration(seconds: 1));
+    Navigator.of(tester.element(find.byType(LivingCover))).pop();
+    await _pumpFor(tester, const Duration(seconds: 1));
 
     // Everything is saved to disk without stopping the screen.
     await library.saveNow();

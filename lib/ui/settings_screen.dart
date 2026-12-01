@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../services/backup_service.dart';
+import '../services/compact_window.dart';
 import '../services/downloads_watcher.dart';
 import '../services/separation_service.dart';
 import '../services/settings_service.dart';
@@ -12,9 +13,13 @@ import 'player_sheets.dart';
 import '../models/song.dart';
 import 'home_screen.dart';
 import 'sync_screen.dart';
+import 'duplicates_screen.dart';
 import 'error_details.dart';
 import 'whats_new.dart';
+import 'widgets/discord_tile.dart';
 import 'widgets/lrclib_button.dart';
+import 'widgets/online_tags_tile.dart';
+import 'widgets/update_tiles.dart';
 import '../services/power.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -126,6 +131,21 @@ class SettingsScreen extends StatelessWidget {
                   ? null
                   : (v) => settings.crossfadeOnSkip = v,
             ),
+            if (outputs != null)
+              SwitchListTile(
+                secondary: const Icon(Icons.headphones_rounded),
+                title: const Text('Sonido según por dónde suene'),
+                subtitle: const Text(
+                  'El altavoz, los auriculares, el Bluetooth del coche… cada '
+                  'uno recuerda su ecualizador, Realce y 360°. La primera vez '
+                  'empieza con lo que tenías',
+                ),
+                value: settings.soundByOutput,
+                onChanged: (v) {
+                  settings.soundByOutput = v;
+                  if (v) outputs!.refresh();
+                },
+              ),
             if (Platform.isWindows)
               SwitchListTile(
                 secondary: const Icon(Icons.speaker_outlined),
@@ -196,6 +216,17 @@ class SettingsScreen extends StatelessWidget {
               onChanged: (v) => settings.animatedBackground = v,
             ),
             const _BackdropBlurTile(),
+            SwitchListTile(
+              secondary: const Icon(Icons.auto_awesome_motion_rounded),
+              title: const Text('Portadas vivas'),
+              subtitle: const Text(
+                'En el reproductor, la portada flota y late con el ritmo, y '
+                'los vídeos repiten sin sonido sus mejores 8 segundos. Gasta '
+                'un poco más de batería.',
+              ),
+              value: settings.livingCovers,
+              onChanged: (v) => settings.livingCovers = v,
+            ),
             const _LiteModeTile(),
             if (Platform.isWindows)
               SwitchListTile(
@@ -219,6 +250,17 @@ class SettingsScreen extends StatelessWidget {
                 value: settings.closeToTray,
                 onChanged: (v) => settings.closeToTray = v,
               ),
+            if (compactWindow != null)
+              ListTile(
+                leading: const Icon(Icons.picture_in_picture_alt_rounded),
+                title: const Text('Miniventana y letra flotante'),
+                subtitle: const Text(
+                  'Siempre encima de las demás ventanas. También desde la '
+                  'canción que suena y el icono junto al reloj',
+                ),
+                onTap: () => compactWindow!.enter(CompactMode.mini),
+              ),
+            const DiscordTiles(),
             ListTile(
               leading: const Icon(Icons.style_outlined),
               title: const Text('Estilo visual por defecto'),
@@ -289,6 +331,18 @@ class SettingsScreen extends StatelessWidget {
               ),
               subtitle: SelectableText(library.root.path),
             ),
+            const OnlineTagsTiles(),
+            ListTile(
+              leading: const Icon(Icons.difference_rounded),
+              title: const Text('Buscar canciones repetidas'),
+              subtitle: const Text(
+                'La misma canción guardada dos veces: te quedas con la mejor '
+                'copia sin perder escuchas, favoritos ni listas.',
+              ),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const DuplicatesScreen()),
+              ),
+            ),
             const _AnalysisTile(),
             const _Section('Letras'),
             const LrcLibAllTile(),
@@ -323,6 +377,7 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ),
             ),
+            const UpdateTiles(),
             ListTile(
               leading: const Icon(Icons.auto_awesome_outlined),
               title: const Text('Novedades'),
@@ -788,6 +843,16 @@ class _SeparationTilesState extends State<_SeparationTiles> {
                       : null,
                 ),
                 onTap: () => separation.download(model),
+              ),
+            if (separation.gpuAvailable && model.demucs)
+              SwitchListTile(
+                secondary: const Icon(Icons.memory_rounded),
+                title: const Text('Usar la tarjeta gráfica'),
+                subtitle: const Text(
+                  'Demucs suele ir mucho más rápido. Si la tarjeta no puede, lo hace el procesador como siempre.',
+                ),
+                value: settings.separationGpu,
+                onChanged: (v) => settings.separationGpu = v,
               ),
             ListTile(
               leading: const Icon(Icons.cleaning_services_outlined),

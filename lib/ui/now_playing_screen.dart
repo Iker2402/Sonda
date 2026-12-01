@@ -5,12 +5,14 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../models/song.dart';
+import '../services/compact_window.dart';
 import 'lyrics_view.dart';
 import 'player_sheets.dart';
 import 'song_editor.dart';
 import 'video_screen.dart';
 import 'theme.dart';
 import 'widgets/cover_art.dart';
+import 'widgets/living_cover.dart';
 import 'widgets/music_aura.dart';
 import 'widgets/spectrum_bars.dart';
 
@@ -208,11 +210,17 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                                   ),
                                 ],
                               ),
-                              child: CoverArt(
-                                song: song,
-                                size: side,
-                                radius: 28,
-                              ),
+                              child: settings.livingCovers
+                                  ? LivingCover(
+                                      song: song,
+                                      size: side,
+                                      radius: 28,
+                                    )
+                                  : CoverArt(
+                                      song: song,
+                                      size: side,
+                                      radius: 28,
+                                    ),
                             ),
                           ),
                         );
@@ -259,6 +267,18 @@ class _TopBar extends StatelessWidget {
               ],
             ),
           ),
+          if (compactWindow != null) ...[
+            IconButton(
+              tooltip: 'Letra flotante',
+              icon: const Icon(Icons.subtitles_outlined),
+              onPressed: () => compactWindow!.enter(CompactMode.lyrics),
+            ),
+            IconButton(
+              tooltip: 'Miniventana',
+              icon: const Icon(Icons.picture_in_picture_alt_rounded),
+              onPressed: () => compactWindow!.enter(CompactMode.mini),
+            ),
+          ],
           IconButton(
             tooltip: 'Editar canción',
             icon: const Icon(Icons.palette_outlined),

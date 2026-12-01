@@ -29,6 +29,55 @@ Future<StemStats?> separateDemucs({
   required String drumsPath,
   String? cancelMark,
   int threads = 4,
+  bool gpu = false,
+  void Function(double done)? onProgress,
+}) async {
+  if (gpu) {
+    try {
+      return await _separateDemucsOnce(
+        modelPath: modelPath,
+        pcmPath: pcmPath,
+        rate: rate,
+        voicePath: voicePath,
+        musicPath: musicPath,
+        drumsPath: drumsPath,
+        cancelMark: cancelMark,
+        threads: threads,
+        onProgress: onProgress,
+        gpu: true,
+      );
+    } catch (e) {
+      // The card could not (an old driver, too little memory): the
+      // processor does it, as before.
+      stderr.writeln(
+        'Demucs en la tarjeta gráfica: $e; sigue en el procesador',
+      );
+    }
+  }
+  return _separateDemucsOnce(
+    modelPath: modelPath,
+    pcmPath: pcmPath,
+    rate: rate,
+    voicePath: voicePath,
+    musicPath: musicPath,
+    drumsPath: drumsPath,
+    cancelMark: cancelMark,
+    threads: threads,
+    onProgress: onProgress,
+  );
+}
+
+/// One attempt of [separateDemucs], on the card or on the processor.
+Future<StemStats?> _separateDemucsOnce({
+  required String modelPath,
+  required String pcmPath,
+  required int rate,
+  required String voicePath,
+  required String musicPath,
+  required String drumsPath,
+  String? cancelMark,
+  int threads = 4,
+  bool gpu = false,
   void Function(double done)? onProgress,
 }) async {
   final port = ReceivePort();
@@ -43,6 +92,7 @@ Future<StemStats?> separateDemucs({
       [voicePath, musicPath, drumsPath],
       cancelMark,
       threads,
+      gpu,
       port.sendPort,
     );
     return j == null ? null : StemStats.fromJson(j);
@@ -59,6 +109,7 @@ Future<Map<String, dynamic>?> _inIsolate(
   List<String> outs,
   String? cancel,
   int threads,
+  bool gpu,
   SendPort progress,
 ) => Isolate.run(
   () => separateDemucsNow(
@@ -69,6 +120,7 @@ Future<Map<String, dynamic>?> _inIsolate(
     drumsPath: outs[2],
     cancelMark: cancel,
     threads: threads,
+    gpu: gpu,
     onProgress: progress.send,
   )?.toJson(),
 );
@@ -89,10 +141,11 @@ StemStats? separateDemucsNow({
   required String drumsPath,
   String? cancelMark,
   int threads = 4,
+  bool gpu = false,
   void Function(double done)? onProgress,
 }) {
   if (pcm.rate != demucsRate) pcm = resampleStereo(pcm, demucsRate);
-  final model = OrtModel.load(modelPath, threads: threads);
+  final model = OrtModel.load(modelPath, threads: threads, gpu: gpu);
   final paths = [voicePath, musicPath, drumsPath];
   final outs = <RandomAccessFile>[];
   var ok = false;

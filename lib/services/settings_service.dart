@@ -1,8 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/song.dart';
 import '../test_mode.dart';
+import 'discord_presence.dart' show DiscordDefaults;
+import 'sync_pairs.dart';
 
 enum SortMode { recientes, titulo, artista, masEscuchadas }
 
@@ -16,7 +20,7 @@ extension SortModeLabel on SortMode {
 }
 
 /// Persistent user preferences. Small and synchronous after [load].
-class SettingsService extends ChangeNotifier {
+class SettingsService extends ChangeNotifier implements SyncStore {
   late SharedPreferences _prefs;
 
   Future<void> load() async {
@@ -169,6 +173,29 @@ class SettingsService extends ChangeNotifier {
   set realceAmount(double v) =>
       _set(() => _prefs.setDouble('realceAmount', v.clamp(0.0, 1.0)));
 
+  /// Each output (speaker, headphones, Bluetooth, the car) keeps its own
+  /// equalizer, Realce and 360°.
+  bool get soundByOutput => _prefs.getBool('soundByOutput') ?? true;
+  set soundByOutput(bool v) => _set(() => _prefs.setBool('soundByOutput', v));
+
+  Map<String, dynamic> _soundProfiles() {
+    try {
+      final raw = _prefs.getString('soundProfiles');
+      return raw == null ? {} : jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Map<String, dynamic>? soundProfile(String output) =>
+      _soundProfiles()[output] as Map<String, dynamic>?;
+
+  /// Saved quietly (it follows every slider move; nothing to redraw).
+  void setSoundProfile(String output, Map<String, dynamic> p) {
+    final all = _soundProfiles()..[output] = p;
+    _prefs.setString('soundProfiles', jsonEncode(all));
+  }
+
   /// Sonido 360°: virtual speakers around the listener (headphones).
   bool get spaceOn => _prefs.getBool('spaceOn') ?? false;
   set spaceOn(bool v) => _set(() => _prefs.setBool('spaceOn', v));
@@ -197,6 +224,38 @@ class SettingsService extends ChangeNotifier {
           b.map((e) => e.toStringAsFixed(0)).toList(),
         );
 
+  /// Where the mini player or the floating lyrics ([mode]) was left.
+  Offset? compactPosition(String mode) {
+    final raw = _prefs.getStringList('compact.$mode');
+    if (raw == null || raw.length != 2) return null;
+    final x = double.tryParse(raw[0]);
+    final y = double.tryParse(raw[1]);
+    if (x == null || y == null || x.abs() > 20000 || y.abs() > 20000) {
+      return null;
+    }
+    return Offset(x, y);
+  }
+
+  void setCompactPosition(String mode, Offset p) => _prefs.setStringList(
+    'compact.$mode',
+    [p.dx.toStringAsFixed(0), p.dy.toStringAsFixed(0)],
+  );
+
+  /// Show in Discord what is playing ("Escuchando …").
+  bool get discordPresence => _prefs.getBool('discordPresence') ?? false;
+  set discordPresence(bool v) =>
+      _set(() => _prefs.setBool('discordPresence', v));
+
+  /// The Application ID of the "Sonda" app made in Discord's developer
+  /// portal (it is what Discord shows as the name, and is not secret).
+  String get discordAppId =>
+      _prefs.getString('discordAppId') ?? DiscordDefaults.appId;
+  set discordAppId(String v) => _set(
+    () => v.trim().isEmpty
+        ? _prefs.remove('discordAppId')
+        : _prefs.setString('discordAppId', v.trim()),
+  );
+
   // ---- Phone ----------------------------------------------------------
 
   /// Offer to import new songs that appear in the Downloads folder.
@@ -221,6 +280,11 @@ class SettingsService extends ChangeNotifier {
   String get separationModel => _prefs.getString('separationModel') ?? '';
   set separationModel(String v) =>
       _set(() => _prefs.setString('separationModel', v));
+
+  /// Windows: Demucs on the graphics card when there is one (DirectML),
+  /// several times faster; the processor if it cannot.
+  bool get separationGpu => _prefs.getBool('separationGpu') ?? true;
+  set separationGpu(bool v) => _set(() => _prefs.setBool('separationGpu', v));
 
   /// Videos already tried for an automatic cover (ids).
   List<String> get videoCoverTried =>
@@ -250,6 +314,74 @@ class SettingsService extends ChangeNotifier {
       _prefs.getStringList('coversRecut') ?? const [];
   set coversRecut(List<String> v) =>
       _prefs.setStringList('coversRecut', v.take(5000).toList());
+
+  /// Groups of copies the user said are not the same song
+  /// ([DuplicateGroup.key]).
+  List<String> get ignoredDuplicates =>
+      _prefs.getStringList('ignoredDuplicates') ?? const [];
+  set ignoredDuplicates(List<String> v) =>
+      _prefs.setStringList('ignoredDuplicates', v.take(2000).toList());
+
+  /// MusicBrainz: fill in album, year, genre and cover of new songs by
+  /// itself when there is internet (on the phone, only on wifi).
+  bool get autoOnlineTags => _prefs.getBool('autoOnlineTags') ?? true;
+  set autoOnlineTags(bool v) => _set(() => _prefs.setBool('autoOnlineTags', v));
+
+  /// Songs already looked up in MusicBrainz (found or not): never again
+  /// by themselves.
+  List<String> get onlineTagsTried =>
+      _prefs.getStringList('onlineTagsTried') ?? const [];
+  set onlineTagsTried(List<String> v) => _prefs.setStringList(
+    'onlineTagsTried',
+    v.length > 20000 ? v.sublist(v.length - 20000) : v,
+  );
+
+  /// The big cover moves with the music; videos loop their best 8 s.
+  bool get livingCovers => _prefs.getBool('livingCovers') ?? true;
+  set livingCovers(bool v) => _set(() => _prefs.setBool('livingCovers', v));
+
+  /// This device's id for the Wi-Fi sync (made the first time).
+  @override
+  String get syncDeviceId {
+    var id = _prefs.getString('syncDeviceId');
+    if (id == null) {
+      id = randomHex(8);
+      _prefs.setString('syncDeviceId', id);
+    }
+    return id;
+  }
+
+  /// Devices paired by one sync with their code.
+  @override
+  List<SyncPair> get syncPairs => [
+    for (final raw in _prefs.getStringList('syncPairs') ?? const <String>[])
+      ?_pair(raw),
+  ];
+  @override
+  set syncPairs(List<SyncPair> v) => _set(
+    () => _prefs.setStringList('syncPairs', [
+      for (final pair in v) jsonEncode(pair.toJson()),
+    ]),
+  );
+
+  static SyncPair? _pair(String raw) {
+    try {
+      return SyncPair.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  bool get autoSync => _prefs.getBool('autoSync') ?? true;
+  set autoSync(bool v) => _set(() => _prefs.setBool('autoSync', v));
+
+  /// Look for a new version by itself (at most twice a day).
+  bool get updateCheck => _prefs.getBool('updateCheck') ?? true;
+  set updateCheck(bool v) => _set(() => _prefs.setBool('updateCheck', v));
+
+  int get lastUpdateCheck => _prefs.getInt('lastUpdateCheck') ?? 0;
+  set lastUpdateCheck(int v) => _prefs.setInt('lastUpdateCheck', v);
 
   String? get lastSeenVersion => _prefs.getString('lastSeenVersion');
   set lastSeenVersion(String v) => _prefs.setString('lastSeenVersion', v);

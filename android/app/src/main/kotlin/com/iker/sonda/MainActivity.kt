@@ -20,6 +20,29 @@ import java.util.concurrent.Executors
 
 // AudioServiceActivity keeps the Flutter engine alive for background playback.
 class MainActivity : AudioServiceActivity() {
+    private fun installApk(apk: java.io.File) {
+        val installer = packageManager.packageInstaller
+        val params = android.content.pm.PackageInstaller.SessionParams(
+            android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL
+        )
+        params.setAppPackageName(packageName)
+        val id = installer.createSession(params)
+        installer.openSession(id).use { session ->
+            apk.inputStream().use { input ->
+                session.openWrite("sonda.apk", 0, apk.length()).use { out ->
+                    input.copyTo(out)
+                    session.fsync(out)
+                }
+            }
+            val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0)
+            val pending = android.app.PendingIntent.getBroadcast(
+                this, id, Intent(this, InstallReceiver::class.java), flags
+            )
+            session.commit(pending.intentSender)
+        }
+    }
+
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -117,6 +140,11 @@ class MainActivity : AudioServiceActivity() {
             applicationContext,
             MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/audio"),
         )
+        // Where the sound comes out, so each output keeps its own sound.
+        OutputWatch.attach(
+            applicationContext,
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/output"),
+        )
         // What is playing, for the home screen widget.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/widget")
             .setMethodCallHandler { call, result ->
@@ -175,9 +203,59 @@ class MainActivity : AudioServiceActivity() {
                     }
                 }
             }
+        // Updates: hands the downloaded apk to Android's installer, which
+        // asks the person to confirm (see InstallReceiver).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/update")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "install") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val path = call.argument<String>("path")
+                if (path == null) {
+                    result.error("install", "no path", null)
+                    return@setMethodCallHandler
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    !packageManager.canRequestPackageInstalls()
+                ) {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                    result.success("permission")
+                    return@setMethodCallHandler
+                }
+                executor.execute {
+                    try {
+                        installApk(java.io.File(path))
+                        mainHandler.post { result.success("started") }
+                    } catch (e: Exception) {
+                        mainHandler.post { result.error("install", e.message, null) }
+                    }
+                }
+            }
         // How capable the phone is, for the automatic light mode.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sonda/device")
             .setMethodCallHandler { call, result ->
+                if (call.method == "network") {
+                    // Whether there is internet, and whether it is paid by
+                    // the megabyte (mobile data) or not (wifi).
+                    val cm = getSystemService(Context.CONNECTIVITY_SERVICE)
+                        as android.net.ConnectivityManager
+                    val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+                    result.success(
+                        mapOf(
+                            "online" to (caps?.hasCapability(
+                                android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET
+                            ) == true),
+                            "metered" to cm.isActiveNetworkMetered,
+                        )
+                    )
+                    return@setMethodCallHandler
+                }
                 if (call.method != "info") {
                     result.notImplemented()
                     return@setMethodCallHandler
