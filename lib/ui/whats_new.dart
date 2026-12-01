@@ -6,6 +6,11 @@ import '../app_state.dart';
 /// What changed in each version, newest first. Shown once after an update
 /// and always available from Ajustes.
 const changelog = <String, List<String>>{
+  '1.22.1': [
+    'Arreglado: el vídeo de fondo no se veía desde la 1.19 (en el PC y en el móvil), salvo con «Vídeo de fondo en alta resolución» activado. Ahora se ve otra vez, también en resolución normal, que es la que viene puesta.',
+    'Android: arreglada la portada viva de las canciones con vídeo, que fallaba al abrir el reproductor. En los móviles estrechos, los botones de abajo del reproductor ya no se salen de la pantalla con una canción con vídeo.',
+    'El probador automático ahora mira la pantalla de verdad: reproduce un vídeo que parpadea y comprueba que se ve en el fondo, en la portada viva y a pantalla completa, en Windows y en Android, antes de publicar cada versión.',
+  ],
   '1.22.0': [
     'Android Auto: Sonda sale en la pantalla del coche, con Inicio (Mezclar todo, favoritas, añadidas hace poco y las más escuchadas), tus listas, artistas y álbumes, con sus portadas. Puedes buscar y pedir por voz «Pon … en Sonda» (un artista, una lista o una canción). Al arrancar el coche, te ofrece seguir con lo que sonaba.',
     'Como Sonda no viene de Google Play, la primera vez hay que dejar que Android Auto la muestre: abre los ajustes de Android Auto (en el móvil, Ajustes › Dispositivos conectados › Android Auto), toca diez veces «Versión», y luego en el menú de los tres puntos › ajustes para desarrolladores, activa «Fuentes desconocidas».',

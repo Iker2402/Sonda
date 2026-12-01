@@ -102,6 +102,10 @@ class _LivingCoverState extends State<LivingCover> {
 
   VideoBackend? _video;
   StreamSubscription<Duration>? _videoPos;
+
+  /// Opened: its picture can be put on screen (on Android there is none
+  /// before, and asking for it broke the whole cover).
+  bool _videoReady = false;
   bool _videoShown = false;
   Duration _loopStart = Duration.zero;
   static const _loopLength = Duration(seconds: 8);
@@ -145,6 +149,7 @@ class _LivingCoverState extends State<LivingCover> {
         b.dispose();
         return;
       }
+      setState(() => _videoReady = true);
       _videoPos = b.positionStream.listen((pos) {
         if (_video != b) return;
         // Shown once the picture really moves (no black first frame).
@@ -171,6 +176,7 @@ class _LivingCoverState extends State<LivingCover> {
     _videoPos = null;
     _video?.dispose();
     _video = null;
+    _videoReady = false;
     _videoShown = false;
   }
 
@@ -189,7 +195,7 @@ class _LivingCoverState extends State<LivingCover> {
             fit: StackFit.expand,
             children: [
               CoverArt(song: widget.song, size: widget.size, radius: 0),
-              if (video != null)
+              if (video != null && _videoReady)
                 AnimatedOpacity(
                   opacity: _videoShown ? 1 : 0,
                   duration: const Duration(milliseconds: 500),
