@@ -23,10 +23,9 @@ void main() {
     expect(Updates.notesFrom('Descargas directas:\n- apk'), '');
   });
 
-  test('finds the newer release and downloads its file', () async {
+  test('finds the newer release and downloads its file with the key', () async {
     final payload = List<int>.generate(70000, (i) => i % 251);
     final seen = <String, String?>{};
-    var busy = false;
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
     final base = 'http://127.0.0.1:${server.port}';
@@ -34,9 +33,8 @@ void main() {
       final res = req.response;
       seen[req.uri.path] = req.headers.value('authorization');
       if (req.uri.path == '/repos/Iker2402/Sonda/releases/latest') {
-        if (busy) {
-          // GitHub's limit for queries without a key.
-          res.statusCode = 403;
+        if (req.headers.value('authorization') != 'Bearer buena') {
+          res.statusCode = 401;
         } else {
           res.headers.contentType = ContentType.json;
           res.write(
@@ -68,14 +66,23 @@ void main() {
     });
     Updates.api = Uri.parse(base);
 
-    busy = true;
     await expectLater(
-      Updates.check(current: '1.20.0', asset: 'Sonda.apk'),
+      Updates.check(token: 'mala', current: '1.20.0', asset: 'Sonda.apk'),
       throwsA(isA<UpdateException>()),
     );
-    busy = false;
-    expect(await Updates.check(current: '1.21.0', asset: 'Sonda.apk'), isNull);
-    final u = await Updates.check(current: '1.20.0', asset: 'Sonda.apk');
+    expect(
+      await Updates.check(
+        token: 'buena',
+        current: '1.21.0',
+        asset: 'Sonda.apk',
+      ),
+      isNull,
+    );
+    final u = await Updates.check(
+      token: 'buena',
+      current: '1.20.0',
+      asset: 'Sonda.apk',
+    );
     expect(u, isNotNull);
     expect(u!.version, '1.21.0');
     expect(u.notes, 'Novedades:\n- Sola por wifi');
@@ -86,13 +93,15 @@ void main() {
     var last = 0.0;
     final file = await Updates.download(
       u,
+      token: 'buena',
       dir: dir,
       onProgress: (x) => last = x,
     );
     expect(await file.readAsBytes(), payload);
     expect(last, 1.0);
     expect(file.path.endsWith('Sonda.apk'), isTrue);
-    // Public repository: no key is sent anywhere.
-    expect(seen.values.every((v) => v == null), isTrue);
+    // The key goes to the API, never to the file store.
+    expect(seen['/asset/2'], 'Bearer buena');
+    expect(seen['/almacen/sonda.apk'], isNull);
   });
 }
