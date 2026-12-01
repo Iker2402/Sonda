@@ -439,7 +439,7 @@ class _Controls extends StatelessWidget {
         final loading =
             s?.processingState == AudioProcessingState.loading ||
             s?.processingState == AudioProcessingState.buffering;
-        return Row(
+        final row = Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             IconButton(
@@ -517,6 +517,18 @@ class _Controls extends StatelessWidget {
               onPressed: player.cycleRepeat,
             ),
           ],
+        );
+        // A narrow phone (or a bigger display size) gets the same buttons
+        // a little smaller instead of cut off.
+        return LayoutBuilder(
+          builder: (context, c) {
+            const need = 300.0;
+            if (c.maxWidth >= need) return row;
+            return FittedBox(
+              fit: BoxFit.scaleDown,
+              child: SizedBox(width: need, child: row),
+            );
+          },
         );
       },
     );
