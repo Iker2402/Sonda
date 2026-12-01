@@ -12,6 +12,7 @@ import 'services/home_widget.dart';
 import 'services/audio_handler.dart';
 import 'services/backup_service.dart';
 import 'services/compact_window.dart';
+import 'services/crash_report.dart';
 import 'services/desktop_integration.dart';
 import 'services/discord_presence.dart';
 import 'services/downloads_watcher.dart';
@@ -137,6 +138,13 @@ Future<void> main(List<String> args) async {
 
     AppLifecycleListener(onStateChange: (_) => autoSync());
     _whenVisible(const Duration(seconds: 6), autoSync);
+  }
+  // Android: why Sonda closed by itself last time, if it did.
+  if (!sondaTestMode) {
+    _whenVisible(
+      const Duration(seconds: 3),
+      () => unawaited(CrashReport.tellIfClosed(settings, appMessenger)),
+    );
   }
   // A new version in GitHub (only with the key set in Ajustes).
   if (!sondaTestMode) {

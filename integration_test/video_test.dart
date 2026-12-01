@@ -126,11 +126,14 @@ void main() {
     openNowPlaying(tester.element(find.text('Inicio').last));
     await _pumpFor(tester, const Duration(seconds: 4));
     expect(find.byType(LivingCover), findsOneWidget);
-    await look(
-      'Portada viva',
-      () => widgetArea(find.byType(LivingCover), 0.7),
-      need: 40,
-    );
+    // On the phone the living cover keeps the still picture (1.22.2).
+    if (!Platform.isAndroid) {
+      await look(
+        'Portada viva',
+        () => widgetArea(find.byType(LivingCover), 0.7),
+        need: 40,
+      );
+    }
     Navigator.of(tester.element(find.byType(LivingCover))).pop();
     await _pumpFor(tester, const Duration(seconds: 1));
 

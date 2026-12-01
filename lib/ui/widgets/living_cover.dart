@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -110,8 +111,11 @@ class _LivingCoverState extends State<LivingCover> {
   Duration _loopStart = Duration.zero;
   static const _loopLength = Duration(seconds: 8);
 
-  /// Not on the light mode: a second decoder is not worth it there.
-  bool get _wantsLoop => widget.song.isVideo && !Power.instance.lite;
+  /// Not on the light mode: a second decoder is not worth it there. Not on
+  /// the phone for now (1.22.2): a second video decoder next to the music
+  /// was never tried on a real phone, and Sonda must not close.
+  bool get _wantsLoop =>
+      widget.song.isVideo && !Power.instance.lite && !Platform.isAndroid;
 
   Future<void> _openLoop() async {
     if (!_wantsLoop) return;

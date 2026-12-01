@@ -389,6 +389,11 @@ class SettingsService extends ChangeNotifier implements SyncStore {
   bool get updateCheck => _prefs.getBool('updateCheck') ?? true;
   set updateCheck(bool v) => _set(() => _prefs.setBool('updateCheck', v));
 
+  /// When the last unexpected close already shown to the user happened
+  /// (Android, see CrashReport), so it is told only once.
+  int get lastCloseSeen => _prefs.getInt('lastCloseSeen') ?? 0;
+  set lastCloseSeen(int v) => _prefs.setInt('lastCloseSeen', v);
+
   int get lastUpdateCheck => _prefs.getInt('lastUpdateCheck') ?? 0;
   set lastUpdateCheck(int v) => _prefs.setInt('lastUpdateCheck', v);
 

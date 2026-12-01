@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -149,10 +150,13 @@ class _Picture extends StatelessWidget {
   Widget build(BuildContext context) {
     final tint = Theme.of(context).colorScheme.surface;
     final highRes = settings.backdropHighRes;
-    // Ajustes > Vídeo de fondo en alta resolución. Off, the video and its
-    // blur are drawn at a third of the screen's size and then stretched:
-    // under the blur it looks the same, for about a ninth of the work.
-    final k = highRes ? 1.0 : _lowResFactor;
+    // Ajustes > Vídeo de fondo en alta resolución. Off, on PC the video and
+    // its blur are drawn at a third of the window's size and then
+    // stretched: under the blur it looks the same, for about a ninth of the
+    // work. The phone (1.22.2) draws it as in 1.18, the way known to work
+    // on real phones: its chip already scales the video for free.
+    final small = !highRes && !Platform.isAndroid && !Platform.isIOS;
+    final k = small ? _lowResFactor : 1.0;
     final blur = settings.backdropBlur / k;
     // Ajustes > Difuminado del vídeo de fondo (0 = nítido). The filter
     // stays in the tree (only disabled) so the video is not reloaded when
@@ -164,12 +168,12 @@ class _Picture extends StatelessWidget {
         sigmaY: blur > 0 ? blur : 0.01,
         tileMode: TileMode.clamp,
       ),
-      child: NowPlayingVideo(song: song, decorative: true, lowRes: !highRes),
+      child: NowPlayingVideo(song: song, decorative: true, lowRes: small),
     );
     // (1.22.1) The small picture is its own variable: the builder below
     // runs later, and reading `picture` there gave it itself as its child,
     // an endless loop that left the background without its video.
-    final Widget picture = highRes
+    final Widget picture = !small
         ? filtered
         : LayoutBuilder(
             builder: (context, box) => Transform.scale(
